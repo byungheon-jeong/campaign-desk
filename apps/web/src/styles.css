@@ -754,3 +754,53 @@ tr.fail .mark { color: var(--fail); }
 .op-leader line { stroke-width: 0.5; stroke-opacity: 1; }
 .op-leader circle { r: 1; }
 .eu-credit { font-size: 0.68rem; color: var(--ink-3); margin-top: 0.3rem; }
+
+/* The maps are always drawn in their daylight colours, whatever the reader's machine is set to. */
+.map, .op-map, .eu {
+  color-scheme: light;
+  --paper: #f6f2e9;
+  --card: #fbf9f3;
+  --ink: #23201b;
+  --ink-2: #5d564b;
+  --ink-3: #8a8275;
+  --line: #d9d1c0;
+  --line-2: #c4baa5;
+  --own: #2c4f7c;
+  --foe: #a23a2e;
+  --neutral: #6a665e;
+  --river: #5f87a8;
+  --here: #b0741a;
+  --relief: #8f7350;
+  --wood: #5f7d52;
+  --marsh: #5b8a8f;
+  --river-bank: #4a7396;
+  --river-water: #a9c6dc;
+  --road: #4f473b;
+  --road-bed: #fbf7ea;
+  --contour: #7d5f3c;
+  --halo: #f8f4e8;
+  --relief-name: #6b5132;
+  --wood-name: #46633a;
+  --valley: #eef1e1;
+  --valley-edge: #cfd3b9;
+  --research-bg: #f1ebf3;
+  --research-line: #7a4f8c;
+  --accent: #2c4f7c;
+  --accent-ink: #ffffff;
+  --pass: #2f6b3a;
+  --fail: #a23a2e;
+  --knows-bg: #eef2ea;
+  --outside-bg: #eceef5;
+  --outside-line: #5a6aa8;
+  --reveal-bg: #f8e4dc;
+  --reveal-line: #b0402f;
+  --warn-bg: #f6ecd2;
+  --warn-line: #b08a2c;
+  --shade: rgba(35, 32, 27, 0.35);
+  --sea: #cbd7de;
+  --land: #f0ebdc;
+  --fog: #5a6470;
+  --fog-a: 0.13;
+  color: var(--ink);
+}
+@media (prefers-color-scheme: dark) { .map, .op-map, .eu { background: var(--card); border-radius: 6px; padding: 8px; } }
