@@ -3,7 +3,7 @@
  * This file is on the player's side of the barrier: it may import the player's view and
  * nothing that carries hidden truth.
  */
-import type { Component, Option, PlayerDigest, PlayerView, QAEntry, ReadBack, Situation } from "@desk/contracts";
+import type { Component, Option, PlayerDigest, PlayerView, QAEntry, ReadBack, Situation, Strategic, Theatre } from "@desk/contracts";
 
 const ARM_WORD: Record<Component["arm"], string> = {
   rifles: "rifles", infantry: "infantry", horse: "horse", lancers: "lancers", gunners: "gunners", staff: "staff", mixed: "mixed",
@@ -28,6 +28,91 @@ export const SIDE_WORD = { allied: "own side", french: "enemy", neutral: "neutra
 
 function section(title: string, lines: string[]): string {
   return lines.length ? `## ${title}\n${lines.join("\n")}` : `## ${title}\n(none)`;
+}
+
+/* ───────────── the wider pictures ─────────────
+ * Both sheets are player-safe by construction, so the same text serves both sides of the barrier.
+ * `ids` adds the ids the referee needs to change them; the player's roles have no use for ids.
+ */
+
+const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
+const MILES_PER_DEGREE = 69;
+const NEAR_MILES = 12;
+
+/** Rough distance in miles and compass direction from one point to another, good enough for words. */
+function bearing(fromLon: number, fromLat: number, toLon: number, toLat: number): { miles: number; dir: string } {
+  const dx = (toLon - fromLon) * Math.cos((((fromLat + toLat) / 2) * Math.PI) / 180) * MILES_PER_DEGREE;
+  const dy = (toLat - fromLat) * MILES_PER_DEGREE;
+  const angle = (Math.atan2(dx, dy) * 180) / Math.PI;
+  return { miles: Math.hypot(dx, dy), dir: COMPASS[((Math.round(angle / 45) % 8) + 8) % 8]! };
+}
+
+/** "near Greywall", or "about 35 miles south-west of Greywall": a point of the sheet by its nearest named place. */
+function whereOnSheet(theatre: Theatre, lon: number, lat: number): string {
+  let best: { name: string; miles: number; dir: string } | undefined;
+  for (const p of theatre.places) {
+    const b = bearing(p.lon, p.lat, lon, lat);
+    if (!best || b.miles < best.miles) best = { name: p.name, ...b };
+  }
+  if (!best) return `at ${lon.toFixed(2)}, ${lat.toFixed(2)}`;
+  if (best.miles <= NEAR_MILES) return `near ${best.name}`;
+  return `about ${Math.max(5, Math.round(best.miles / 5) * 5)} miles ${best.dir} of ${best.name}`;
+}
+
+const HELD_WORD = { allied: "held by his own side", french: "held by the enemy", neutral: "neutral", contested: "contested" } as const;
+const TIDE_WORD = { allied: "going his side's way", french: "going the enemy's way", even: "in the balance", quiet: "quiet" } as const;
+const STANCE_WORD: Record<Theatre["forces"][number]["stance"], string> = {
+  advancing: "advancing", retreating: "retreating", besieging: "besieging", besieged: "besieged", holding: "holding", garrison: "in garrison", forming: "forming", raiding: "raiding",
+};
+
+/** The operational sheet in a few lines: each force with its stance, its heading in words, how sure and how old. */
+export function theatreText(theatre: Theatre, opts: { ids?: boolean } = {}): string {
+  const id = (x: string) => (opts.ids ? `[${x}] ` : "");
+  const forces = theatre.forces.map((f) => {
+    const end = f.heading?.length ? f.heading[f.heading.length - 1]! : undefined;
+    const heading = end ? `, heading ${bearing(f.lon, f.lat, end[0], end[1]).dir} towards ${whereOnSheet(theatre, end[0], end[1]).replace(/^near /, "")}` : "";
+    const tied = f.tacticalUnitIds?.length ?? 0;
+    const sure = `${f.certainty}${f.asOfText ? `; ${f.asOfText}` : ""}`;
+    const forReferee = opts.ids
+      ? ` Position ${f.lon}, ${f.lat}.${tied ? ` STANDS FOR tactical unit${tied === 1 ? "" : "s"} ${f.tacticalUnitIds.map((u) => `[${u}]`).join(", ")}: on the player's sheet its certainty, age and strength are taken from the character's own beliefs about ${tied === 1 ? "that unit" : "those units"}, not from this line.` : ""}`
+      : "";
+    return `- ${id(f.id)}${f.name} (${SIDE_WORD[f.side]}${f.commander ? `; ${f.commander}` : ""}): ${f.strengthText}; ${whereOnSheet(theatre, f.lon, f.lat)}; ${STANCE_WORD[f.stance]}${heading}. ${f.note.trim()} (${sure})${forReferee}`;
+  });
+  const places = theatre.places.map((p) => `- ${id(p.id)}${p.name} (${p.kind}): ${HELD_WORD[p.held]}${opts.ids ? `; ${p.lon}, ${p.lat}` : ""}${p.note ? `. ${p.note}` : ""}`);
+  const b = theatre.bounds;
+  return [
+    `${theatre.title}, as understood at ${theatre.asOf}. ${theatre.caveat}`.trim(),
+    `The tactical sketch lies ${whereOnSheet(theatre, theatre.focus.lon, theatre.focus.lat)} (${theatre.focus.label}).`,
+    opts.ids ? `The sheet runs from longitude ${b.west} to ${b.east} and latitude ${b.south} to ${b.north}; positions are longitude, latitude in degrees.` : "",
+    `Forces:\n${forces.join("\n") || "(none)"}`,
+    `Places:\n${places.join("\n") || "(none)"}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** How many of the latest differences from real history are written out in full. */
+export const DIVERGENCES_SHOWN = 3;
+
+/** The strategic sheet in a few lines: headline, fronts, politics by title, and only the latest few differences from real history. */
+export function strategicText(strategic: Strategic, opts: { ids?: boolean } = {}): string {
+  const id = (x: string) => (opts.ids ? `[${x}] ` : "");
+  const fronts = strategic.fronts.map((f) => `- ${id(f.id)}${f.name} (${TIDE_WORD[f.tide]}): ${f.situation}`);
+  const politics = strategic.politics.map((p) => `- ${id(p.id)}${p.place}: ${p.title}`);
+  const all = strategic.divergences;
+  const latest = all.slice(-DIVERGENCES_SHOWN).map((d) => `- ${id(d.id)}${d.when}, ${d.topic}. Really: ${d.otl} Here: ${d.ittl}${d.consequence ? ` So: ${d.consequence}` : ""}`);
+  const earlier = opts.ids && all.length > DIVERGENCES_SHOWN ? `\nEarlier ones, by id: ${all.slice(0, -DIVERGENCES_SHOWN).map((d) => `[${d.id}] ${d.topic} (${d.when})`).join("; ")}` : "";
+  return [
+    `As understood at ${strategic.asOf}: ${strategic.headline}`,
+    `Fronts:\n${fronts.join("\n") || "(none)"}`,
+    `Politics:\n${politics.join("\n") || "(none)"}`,
+    strategic.watch?.length ? `To watch:\n${strategic.watch.map((x) => `- ${x}`).join("\n")}` : "",
+    all.length
+      ? `Differences from real history (out-of-character knowledge, kept for the player; the character does not think in these terms): ${all.length} on the list. The latest ${Math.min(DIVERGENCES_SHOWN, all.length)}:\n${latest.join("\n")}${earlier}`
+      : "Differences from real history: none listed.",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function viewText(view: PlayerView): string {
@@ -90,6 +175,8 @@ export function viewText(view: PlayerView): string {
     section("Letters he has received", letters),
     section("Places he knows (sketch positions are 0 to 100, north at the top, not to scale)", places),
     section("Routes he knows", routes),
+    ...(view.theatre ? [section("The operational picture: the campaign as a whole, as an informed officer of his side understands it (open knowledge, except that a force he is himself in touch with is only as sure and as fresh as his own reports of it)", [theatreText(view.theatre)])] : []),
+    ...(view.strategic ? [section("The strategic picture: the war at large and its politics, as a well-informed person of his side would put it", [strategicText(view.strategic)])] : []),
   ].join("\n\n");
 }
 

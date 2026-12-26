@@ -17,6 +17,7 @@ import type {
   StateResponse, TurnPublic,
 } from "@desk/contracts";
 import type { Api } from "./api.ts";
+import { mockSight, mockStrategic, mockTheatre } from "./mockWider.ts";
 
 const T0 = "1811-03-27T15:00";
 
@@ -242,15 +243,18 @@ const view0: PlayerView = {
     { id: "r-guarda", path: [[21.5, 21], [24.5, 25.5], [24, 31], [26.5, 36], [26, 41.5], [28, 46]], from: "guarda-road", to: "barn", miles: 9, kind: "road", knownToPlayer: true },
   ],
   markers: [
-    { id: "m-brigade", label: "Taylor's brigade", side: "allied", kind: "own", placeId: "wood", x: 61, y: 54, strengthText: "430 rifles, 640 horse, 4 guns", ageHours: 0, source: "own eyes", confidence: "certain", driftRadius: 0 },
-    { id: "m-ormsby", label: "Ormsby", side: "allied", kind: "own_detached", placeId: "ford", x: 51.5, y: 71, strengthText: "12 riflemen", ageHours: 2, source: "a runner from the ford", confidence: "certain", driftRadius: 0 },
-    { id: "m-sanchez", label: "Sánchez", side: "allied", kind: "own_detached", placeId: "sanchez-camp", x: 72, y: 86, strengthText: "about 200 lancers", ageHours: 6, source: "his own letter", confidence: "probable", driftRadius: 0 },
-    { id: "m-wellington", label: "Wellington", side: "allied", kind: "reported", placeId: "barn", x: 29, y: 50, strengthText: "the leading divisions; the rest come up tomorrow", ageHours: 19, source: "Lord Wellington, in person", confidence: "probable", driftRadius: 0 },
-    { id: "m-patrol", label: "Dragoon patrol", side: "french", kind: "seen", placeId: "wood", x: 61, y: 54, strengthText: "about 80 dragoons", ageHours: 0, source: "own eyes", confidence: "certain", driftRadius: 0 },
-    { id: "m-reynier", label: "Reynier", side: "french", kind: "reported", placeId: "sabugal", x: 52, y: 35, strengthText: "about 9,500", ageHours: 3, source: "scouts on the ridge", confidence: "probable", driftRadius: 0 },
-    { id: "m-junot", label: "Junot", side: "french", kind: "stale", placeId: "east-road", x: 86, y: 66, strengthText: "perhaps 8,000", ageHours: 18, source: "a scout who watched their fires", confidence: "guess", driftRadius: 11 },
-    { id: "m-ney", label: "Ney", side: "french", kind: "lost", placeId: "alfaiates", x: 86, y: 32, ageHours: 51, source: "a muleteer", confidence: "rumour", driftRadius: 0 },
+    { id: "m-brigade", label: "Taylor's brigade", side: "allied", kind: "own", placeId: "wood", x: 61, y: 54, strengthText: "430 rifles, 640 horse, 4 guns", ageHours: 0, source: "own eyes", confidence: "certain", tier: "clear", driftRadius: 0 },
+    { id: "m-ormsby", label: "Ormsby", side: "allied", kind: "own_detached", placeId: "ford", x: 51.5, y: 71, strengthText: "12 riflemen", ageHours: 2, source: "a runner from the ford", confidence: "certain", tier: "clear", driftRadius: 0 },
+    { id: "m-sanchez", label: "Sánchez", side: "allied", kind: "own_detached", placeId: "sanchez-camp", x: 72, y: 86, strengthText: "about 200 lancers", ageHours: 6, source: "his own letter", confidence: "probable", tier: "likely", driftRadius: 0 },
+    { id: "m-wellington", label: "Wellington", side: "allied", kind: "reported", placeId: "barn", x: 29, y: 50, strengthText: "the leading divisions; the rest come up tomorrow", ageHours: 19, source: "Lord Wellington, in person", confidence: "probable", tier: "likely", driftRadius: 0 },
+    { id: "m-patrol", label: "Dragoon patrol", side: "french", kind: "seen", placeId: "wood", x: 61, y: 54, strengthText: "about 80 dragoons", ageHours: 0, source: "own eyes", confidence: "certain", tier: "clear", driftRadius: 0 },
+    { id: "m-reynier", label: "Reynier", side: "french", kind: "reported", placeId: "sabugal", x: 52, y: 35, strengthText: "about 9,500", ageHours: 3, source: "scouts on the ridge", confidence: "probable", tier: "likely", driftRadius: 0 },
+    { id: "m-junot", label: "Junot", side: "french", kind: "stale", placeId: "east-road", x: 86, y: 66, strengthText: "perhaps 8,000", ageHours: 18, source: "a scout who watched their fires", confidence: "guess", tier: "unknown", driftRadius: 11 },
+    { id: "m-ney", label: "Ney", side: "french", kind: "lost", placeId: "alfaiates", x: 86, y: 32, ageHours: 51, source: "a muleteer", confidence: "rumour", tier: "unknown", driftRadius: 0 },
   ],
+  sight: mockSight,
+  theatre: mockTheatre,
+  strategic: mockStrategic,
   background: "Charles is a British cavalry and intelligence officer. He held Masséna at the Mondego, shut the road at Alfaiates with Sánchez, and now has a brigade hidden on the enemy's side of the Côa.",
 };
 
@@ -348,9 +352,12 @@ function view1(): PlayerView {
   v.markers = v.markers.map((m) => {
     if (m.id === "m-brigade") return { ...m, label: "Taylor's horse and guns", strengthText: "640 horse, 4 guns" };
     if (m.id === "m-ormsby") return { ...m, label: "Riflemen", strengthText: "442 riflemen", ageHours: 0.5 };
-    if (m.id === "m-patrol") return { ...m, kind: "reported" as const, placeId: "sabugal", x: 57, y: 43, ageHours: 0.5, source: "the picket on the track", confidence: "probable" as const };
+    if (m.id === "m-patrol") return { ...m, kind: "reported" as const, placeId: "sabugal", x: 57, y: 43, ageHours: 0.5, source: "the picket on the track", confidence: "probable" as const, tier: "likely" as const };
     return { ...m, ageHours: m.ageHours + 2, driftRadius: m.kind === "stale" ? m.driftRadius + 2 : m.driftRadius };
   });
+  v.sight = v.sight.map((p) => (p.kind === "eyes" ? p : { ...p, ageHours: p.ageHours + 2 }));
+  v.sight.push({ x: 57, y: 43, radius: 4.5, kind: "report", ageHours: 0.5, source: "the picket on the track" });
+  if (v.theatre) v.theatre = { ...v.theatre, asOf: T1, forces: v.theatre.forces.map((f) => (f.id === "f-reynier" ? { ...f, asOfText: "Reported 5 hours ago by scouts on the ridge" } : f)) };
   v.beliefs = v.beliefs.map((b) => ({ ...b, ageHours: b.ageHours + 2, stale: b.stale || b.ageHours + 2 > b.staleAfterHours }));
   v.beliefs.unshift({
     id: "b8", subject: { kind: "unit", id: "patrol" }, statement: "The patrol left the wood at half past four and rode north, towards Sabugal.", placeId: "sabugal", placeName: "Sabugal",

@@ -1,4 +1,4 @@
-import type { Belief, Component, Effect, GameTime, Unit, World } from "@desk/contracts";
+import type { Belief, Component, Confidence, Effect, GameTime, TheatreForce, Unit, World } from "@desk/contracts";
 import { addMinutes } from "./time.ts";
 import { RETURN_PREFIX, describeComposition, snapshotOf, sumGuns, sumMen, type Snapshot } from "./returns.ts";
 
@@ -104,6 +104,19 @@ function travelError(w: World, ctx: Ctx, who: string, from: string, to: string, 
 }
 
 const FATIGUE_WORD = ["fresh", "tiring", "tired", "spent"];
+
+/**
+ * Every digest line about the wider pictures (the operational and strategic sheets) starts with this,
+ * so the record of a turn can set them apart from what the character saw on his own ground.
+ */
+export const WIDER_PREFIX = "The wider picture: ";
+const NO_THEATRE = "this campaign has no operational sheet (the record shows none), so nothing on it can be changed";
+const NO_STRATEGIC = "this campaign has no strategic sheet (the record shows none), so nothing on it can be changed";
+const STANCE_WORD: Record<TheatreForce["stance"], string> = {
+  advancing: "advancing", retreating: "retreating", besieging: "besieging", besieged: "besieged", holding: "holding its ground", garrison: "in garrison", forming: "forming", raiding: "raiding",
+};
+const CERTAINTY_WORD: Record<Confidence, string> = { certain: "certain", probable: "probable", guess: "a guess", rumour: "rumour only" };
+const HELD_WORD = { allied: "held by his own side", french: "held by the enemy", neutral: "neutral", contested: "contested" } as const;
 
 function armTotals(comp: Component[], arm: string) {
   let men = 0;
@@ -568,6 +581,133 @@ export function applyEffect(w: World, e: Effect, ctx: Ctx): string[] {
       if (r.knownCrossing === undefined) r.knownCrossing = { ...r.crossing };
       r.crossing = { ...e.crossing };
       ctx.events.push({ type: "crossing_set", payload: { routeId: r.id, crossing: r.crossing } });
+      break;
+    }
+    case "update_theatre_force": {
+      const t = w.theatre;
+      if (!t) return [NO_THEATRE];
+      const at = t.forces.findIndex((f) => f.id === e.forceId);
+      const existing = at >= 0 ? t.forces[at]! : undefined;
+      if (e.remove) {
+        if (!existing) return [`unknown theatre force "${e.forceId}": there is nothing of that id on the operational sheet to remove`];
+        t.forces.splice(at, 1);
+        t.asOf = ctx.to;
+        ctx.lines.push(`${WIDER_PREFIX}${existing.name} is taken off the operational sheet.`);
+        ctx.events.push({ type: "theatre_force_removed", payload: { forceId: existing.id, name: existing.name } });
+        break;
+      }
+      for (const [what, lon, lat] of [["its place", e.lon, e.lat] as const, ...(e.heading ?? []).map((p, i) => [`heading point ${i + 1}`, p[0], p[1]] as const)]) {
+        const b = t.bounds;
+        const out = (lon !== undefined && (lon < b.west || lon > b.east)) || (lat !== undefined && (lat < b.south || lat > b.north));
+        if (out) errs.push(`theatre force "${e.forceId}": ${what} (${lon ?? "?"}, ${lat ?? "?"}) is outside the operational sheet (longitude ${b.west} to ${b.east}, latitude ${b.south} to ${b.north})`);
+      }
+      if (!existing) {
+        const missing = (["name", "side", "strengthText", "lon", "lat", "stance", "note"] as const).filter((k) => e[k] === undefined || (typeof e[k] === "string" && (e[k] as string).trim() === ""));
+        if (missing.length) errs.push(`theatre force "${e.forceId}" is not on the operational sheet, and a new force needs ${missing.join(", ")}`);
+        if (errs.length) return errs;
+        const f: TheatreForce = {
+          id: e.forceId,
+          name: e.name!,
+          side: e.side!,
+          ...(e.commander !== undefined ? { commander: e.commander } : {}),
+          strengthText: e.strengthText!,
+          lon: e.lon!,
+          lat: e.lat!,
+          stance: e.stance!,
+          heading: (e.heading ?? []).map((p) => [p[0], p[1]] as [number, number]),
+          note: e.note!,
+          tacticalUnitIds: [],
+          certainty: e.certainty ?? "probable",
+        };
+        t.forces.push(f);
+        t.asOf = ctx.to;
+        ctx.lines.push(`${WIDER_PREFIX}${f.name} (${f.strengthText}) is now on the operational sheet, ${STANCE_WORD[f.stance]}. ${f.note}`);
+        ctx.events.push({ type: "theatre_force_added", payload: { force: f } });
+        break;
+      }
+      if (errs.length) return errs;
+      const f = existing;
+      const before = JSON.stringify(f);
+      const said: string[] = [];
+      if (e.name !== undefined && e.name !== f.name) (said.push(`now known as ${e.name}`), (f.name = e.name));
+      if (e.side !== undefined) f.side = e.side;
+      if (e.commander !== undefined && e.commander !== f.commander) ((f.commander = e.commander), said.push(`now under ${e.commander}`));
+      if (e.strengthText !== undefined && e.strengthText !== f.strengthText) ((f.strengthText = e.strengthText), said.push(`strength now ${e.strengthText}`));
+      if ((e.lon !== undefined && e.lon !== f.lon) || (e.lat !== undefined && e.lat !== f.lat)) said.push("it has moved on the sheet");
+      if (e.lon !== undefined) f.lon = e.lon;
+      if (e.lat !== undefined) f.lat = e.lat;
+      if (e.stance !== undefined && e.stance !== f.stance) ((f.stance = e.stance), said.push(`now ${STANCE_WORD[e.stance]}`));
+      if (e.heading !== undefined && JSON.stringify(e.heading) !== JSON.stringify(f.heading ?? [])) ((f.heading = e.heading.map((p) => [p[0], p[1]] as [number, number])), said.push(e.heading.length ? "its line of march is redrawn" : "its line of march is rubbed out"));
+      if (e.certainty !== undefined && e.certainty !== f.certainty) ((f.certainty = e.certainty), said.push(`the picture of it is now ${CERTAINTY_WORD[e.certainty]}`));
+      const noteChanged = e.note !== undefined && e.note !== f.note;
+      if (e.note !== undefined) f.note = e.note;
+      if (JSON.stringify(f) !== before) {
+        t.asOf = ctx.to;
+        ctx.lines.push(`${WIDER_PREFIX}${f.name}: ${said.length ? `${said.join("; ")}.` : "the note on it is revised."}${noteChanged ? ` ${f.note}` : ""}`);
+        ctx.events.push({ type: "theatre_force_updated", payload: { force: structuredClone(f) } });
+      }
+      break;
+    }
+    case "set_theatre_place": {
+      const t = w.theatre;
+      if (!t) return [NO_THEATRE];
+      const p = t.places.find((x) => x.id === e.placeId);
+      if (!p) return [`unknown theatre place "${e.placeId}": set_theatre_place takes the id of a place on the operational sheet, not one on the tactical sketch`];
+      const heldChanged = p.held !== e.held;
+      const noteChanged = e.note !== undefined && e.note !== p.note;
+      p.held = e.held;
+      if (e.note !== undefined) p.note = e.note;
+      if (heldChanged || noteChanged) {
+        t.asOf = ctx.to;
+        ctx.lines.push(`${WIDER_PREFIX}${p.name} is ${heldChanged ? "now " : "still "}${HELD_WORD[p.held]}.${noteChanged ? ` ${p.note}` : ""}`);
+        ctx.events.push({ type: "theatre_place_set", payload: { placeId: p.id, held: p.held, ...(p.note !== undefined ? { note: p.note } : {}) } });
+      }
+      break;
+    }
+    case "update_strategic": {
+      const s = w.strategic;
+      if (!s) return [NO_STRATEGIC];
+      const said: string[] = [];
+      if (e.headline !== undefined && e.headline !== s.headline) ((s.headline = e.headline), said.push(e.headline));
+      if (e.summary !== undefined && e.summary !== s.summary) ((s.summary = e.summary), said.push("The summary of the war is brought up to date."));
+      for (const f of e.fronts ?? []) {
+        const at = s.fronts.findIndex((x) => x.id === f.id);
+        if (at >= 0 && JSON.stringify(s.fronts[at]) === JSON.stringify(f)) continue;
+        if (at >= 0) s.fronts[at] = { ...f };
+        else s.fronts.push({ ...f });
+        said.push(`${f.name}: ${f.situation}`);
+      }
+      for (const p of e.politics ?? []) {
+        const at = s.politics.findIndex((x) => x.id === p.id);
+        if (at >= 0 && JSON.stringify(s.politics[at]) === JSON.stringify(p)) continue;
+        if (at >= 0) s.politics[at] = { ...p };
+        else s.politics.push({ ...p });
+        said.push(`${p.place}: ${p.title}`);
+      }
+      if (e.watch !== undefined && JSON.stringify(e.watch) !== JSON.stringify(s.watch ?? [])) ((s.watch = [...e.watch]), said.push("The list of what to watch is revised."));
+      if (said.length) {
+        s.asOf = ctx.to;
+        for (const line of said) ctx.lines.push(`${WIDER_PREFIX}${line}`);
+        ctx.events.push({ type: "strategic_updated", payload: { ...e } });
+      }
+      break;
+    }
+    case "note_divergence": {
+      const s = w.strategic;
+      if (!s) return [NO_STRATEGIC];
+      const d = e.divergence;
+      if (d.sortDate > ctx.to) return [`divergence "${d.id}" is dated ${d.sortDate}, after the end of this turn (${ctx.to}): the list records only what has already happened, never what comes next`];
+      for (const k of ["when", "topic", "otl", "ittl"] as const) need(d[k].trim() !== "", `divergence "${d.id}" needs "${k}"`);
+      if (errs.length) return errs;
+      const at = s.divergences.findIndex((x) => x.id === d.id);
+      if (at >= 0 && JSON.stringify(s.divergences[at]) === JSON.stringify(d)) break;
+      if (at >= 0) s.divergences[at] = { ...d };
+      else s.divergences.push({ ...d });
+      // Oldest first. The sort is stable, so entries of the same date keep the order they were noted in.
+      s.divergences.sort((a, b) => (a.sortDate < b.sortDate ? -1 : a.sortDate > b.sortDate ? 1 : 0));
+      s.asOf = ctx.to;
+      ctx.lines.push(`${WIDER_PREFIX}a difference from real history is ${at >= 0 ? "corrected" : "noted"}: ${d.topic} (${d.when}).`);
+      ctx.events.push({ type: "divergence_noted", payload: { divergence: { ...d }, replaced: at >= 0 } });
       break;
     }
   }

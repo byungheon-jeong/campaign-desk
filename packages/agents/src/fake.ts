@@ -53,7 +53,8 @@ export function createFakeGameMaster(): GameMaster {
           reasoning: `${TAG} plan. No model adjudicated this order; nothing moves and only placeholder observations are added.`,
           elapsedMinutes: 60,
           fixFacts: [],
-          always: [],
+          // Restates what the strategic sheet already says to watch: a real effect that changes nothing.
+          always: world.strategic ? [{ type: "update_strategic", watch: [...(world.strategic.watch ?? [])] }] : [],
           checks: [
             {
               id: "fake1",

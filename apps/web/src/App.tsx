@@ -4,6 +4,9 @@ import type { Api } from "./api.ts";
 import { isMock } from "./api.ts";
 import { daylightWords } from "./words.ts";
 import { MapSketch } from "./components/MapSketch.tsx";
+import { Operational } from "./components/Operational.tsx";
+import { StrategicSheet } from "./components/Strategic.tsx";
+import { shortName } from "./mapLayout.ts";
 import { ForceTable, IntentCard } from "./components/Force.tsx";
 import { SituationPanel } from "./components/Situation.tsx";
 import { AskThread, OrderBox, ReadBackCard } from "./components/OrderBox.tsx";
@@ -32,6 +35,23 @@ function resolvingFrom(s: StateResponse): ResolvingState | null {
   };
 }
 
+type Sheet = "tactical" | "operational" | "strategic";
+const SHEETS: Array<{ id: Sheet; label: string; what: string }> = [
+  { id: "tactical", label: "Tactical", what: "The ground he stands on, under fog of war" },
+  { id: "operational", label: "Operational", what: "The campaign as a whole and where the armies are heading" },
+  { id: "strategic", label: "Strategic", what: "The war, its politics, and how this timeline differs from real history" },
+];
+
+function SheetTabs({ sheet, onSheet }: { sheet: Sheet; onSheet: (s: Sheet) => void }) {
+  return (
+    <div className="sheet-tabs" role="tablist" aria-label="Which sheet to show">
+      {SHEETS.map((t) => (
+        <button key={t.id} type="button" role="tab" aria-selected={sheet === t.id} title={t.what} onClick={() => onSheet(t.id)}>{t.label}</button>
+      ))}
+    </div>
+  );
+}
+
 function appendKey(text: string, key: string): string {
   const t = text.trimEnd();
   if (t === "") return key;
@@ -50,6 +70,8 @@ export function App({ api }: { api: Api }) {
   const [drawer, setDrawer] = useState<DrawerName | null>(null);
   const [looking, setLooking] = useState<string | null>(null);
   const [filed, setFiled] = useState<Array<{ id: string; title: string; spoiler: boolean }>>([]);
+  // Which sheet is up. Kept here, in memory, so it stays put from turn to turn.
+  const [sheet, setSheet] = useState<Sheet>("tactical");
   const orderRef = useRef<HTMLDivElement | null>(null);
 
   const adopt = useCallback((s: StateResponse) => {
@@ -216,6 +238,7 @@ export function App({ api }: { api: Api }) {
     ? resolving.error ? "The turn has stopped" : `${resolving.stage}…`
     : last ? `Last turn: ${sealedWords(last.rolls.sealedCount).toLowerCase()}` : "No dice until he commits";
   const orderText = turn.order?.readBack.restated ?? draft?.readBack.restated;
+  const tabs = <SheetTabs sheet={sheet} onSheet={setSheet} />;
 
   return (
     <div className="desk">
@@ -243,9 +266,24 @@ export function App({ api }: { api: Api }) {
       </header>
       {isMock() && <p className="mock-banner">Demonstration data. Nothing here is saved, and no model is being asked.</p>}
 
+      {sheet !== "tactical" && (
+        <section className="wide-sheet" aria-label={sheet === "operational" ? "The operational sheet" : "The strategic sheet"}>
+          <div className="wide-head">
+            {tabs}
+            <button type="button" className="btn" onClick={() => setSheet("tactical")}>← Back to the tactical sheet</button>
+          </div>
+          {sheet === "operational" && (view.theatre
+            ? <Operational theatre={view.theatre} onTactical={() => setSheet("tactical")} />
+            : <p className="no-sheet">This campaign has no operational sheet yet.</p>)}
+          {sheet === "strategic" && (view.strategic
+            ? <StrategicSheet strategic={view.strategic} who={shortName(view.character.name)} />
+            : <p className="no-sheet">This campaign has no strategic sheet yet.</p>)}
+        </section>
+      )}
+
       <main className="columns">
         <div className="col-left">
-          <MapSketch view={view} />
+          {sheet === "tactical" && <MapSketch view={view} tabs={tabs} />}
           <IntentCard intent={view.intent} />
           <ForceTable units={view.ownForce} standingOrders={view.standingOrders} />
         </div>

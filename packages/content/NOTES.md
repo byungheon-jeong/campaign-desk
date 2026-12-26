@@ -304,3 +304,98 @@ rules use.
 **Tests.** `test/relief.test.ts`. Tolerances, because the grid is read between points 400 m apart: the
 river may not rise downstream by more than 0.5 m; a stream by more than 1.5 m; ground in the neck of a
 river loop or at a stream's mouth may lie up to 3 m below the reach beside it.
+
+## 12. The wider pictures (`world.theatre` and `world.strategic`)
+
+The operational and strategic sheets as they stand at 15:00 on 27 March 1811. The tests read this line:
+
+PICTURES: places=38 forces=22 divergences=33
+
+**Where things are.** `src/theatre/theatre.ts` (places, roads, labels, forces), `strategic.ts` (fronts, politics,
+powers, watch), `divergences.ts` (the list of differences from real history), and two generated files,
+`geo.generated.ts` and `relief.generated.ts`, written by `scripts/build-theatre.ts`. The script is run by hand
+(`npx tsx packages/content/scripts/build-theatre.ts`), never at app start, and needs the network and `curl`.
+
+**Real geography, and its licences.**
+- Coast, rivers and frontiers: Natural Earth, public domain. 10m coastline, 10m rivers with the Europe
+  supplement, and 10m land boundaries for the theatre; 50m coastline for the small map of Europe. The 50m
+  coastline gives Iberia only about 240 points, which is too coarse for a campaign map, so the theatre uses 10m.
+- Relief: Copernicus DEM GLO-90, read from the AWS open data bucket, one 300 by 300 overview per one-degree
+  tile, averaged into a 160 by 160 grid of whole metres. Sea is 0, land is at least 1. The credit line the
+  licence asks for is in `relief.credit`.
+- **The Côa and the Águeda are not in Natural Earth.** The script traces them over the DEM from a village
+  near each source (Fóios, Navasfrías) to the Douro, the way water would run, and refuses the result unless
+  it passes Sabugal, the bridge below Almeida, and Ciudad Rodrigo. They are real ground but a tracing.
+- Natural Earth names the Aragón "Alagón" in its Europe set; the script corrects it. One reach it calls
+  the Pisuerga is really the Arlanza and the lower Pisuerga; it is left as Natural Earth has it.
+- The frontier between Portugal and Spain is today's line. It was essentially the same in 1811, except
+  round Olivenza, which Spain had held since 1801 and still holds. The Spain and France line is also today's.
+- Bounds: west -10, east 0.5, south 35.8, north 44. That takes in Valencia, Zaragoza and Bayonne. It was
+  not widened to Catalonia, because nothing in the story happens there; the strategic sheet covers it in a line.
+
+**Things decided for the operational sheet.**
+- **The brigade and Junot on real ground.** The real Côa comes down from the east and turns north at
+  Sabugal, so there is no "east bank three miles south of Sabugal": the river is in the way. The brigade
+  is placed inside the bend, about two miles south-south-east of the town, and Junot about four miles
+  east-south-east, both on the right bank. The tactical sketch keeps its own distances.
+- Wellington is drawn as one force, west of Sabugal, tied to both of his tactical units. Ney is on the
+  Guarda road, a day's march out. Drouet is just south-east of Almeida.
+- **Masséna's cavalry, guns and train** is the one force Charles has no belief about. It is drawn on the
+  Guarda road as a "guess", with a note that nobody has placed it since 11 March, and it is tied to no
+  tactical unit. That is where an Allied officer would put it; it is not taken from the hidden position.
+- **Beresford** is drawn at Portalegre, "forming", on his road to Elvas and Badajoz. Play says only that he
+  must besiege Badajoz. Nothing from the household story of mid-March onwards is used.
+- **Soult** is drawn just south-east of Badajoz. Play does not say whether he stayed after the 14th.
+- **Campo Maior** is "contested" because nothing is known of it in this timeline.
+- Guarda, Alfaiates, Coria, Plasencia and the pass are "contested": no garrison of either side is known.
+- The Pass of Perales is the real pass on the road from Ciudad Rodrigo to Coria. Play said only "the
+  mountain pass towards Coria".
+- Roads are straight lines between places and a few real waypoints (Vitoria, Montemor, Estremoz, Trujillo,
+  Almaraz, Monesterio, Jerez, Bailén, Aranda, Benavente, Astorga, Lugo). They show which places are joined,
+  not the true line of the road.
+
+**Strengths that are real-history estimates, not confirmed for this timeline.**
+- Beresford, about 18,000 (the corps he really took south that month).
+- Victor before Cádiz, about 20,000.
+- Garrison of Almeida, about 1,300.
+- "Around 300,000" French in Spain, and "some 30,000" Spanish in the south, are the game master's figures
+  from the strategic comparison given in play (20 March, before the replay), and are estimates.
+- From play and the story: Wellington 14,000 and 38,000; Reynier 9,500; Junot 7,000; Ney 13,000; Drouet
+  12,700; the cavalry and train 4,600 on 11 March; Sánchez 480; the Gata bands 200; Trant 1,000 and 2,000;
+  Alburquerque 12,000.
+
+**Carried over from real history because the story has never touched it.** Change these if the player rules otherwise.
+- London: the King's illness in the autumn of 1810 and the Prince of Wales as Regent from February 1811,
+  keeping the ministers. Who leads the ministry is not named, because the story does not say; with no
+  Walcheren disaster here, the real changes of 1809 may not have happened.
+- Paris: the Austrian marriage of 1810 and an heir expected in the spring.
+- The powers on the small map: Russia's tariff of December 1810, Sweden's paper war on Britain from November
+  1810 and Bernadotte as Crown Prince, Denmark at war with Britain since 1807, the Russo-Turkish war since
+  1806, the annexation of Holland and the German coast in 1810, Murat in Naples, the British in Sicily.
+- Spain away from the story: Victor as the commander before Cádiz, Bessières in the north, King Joseph and
+  the Army of the Centre, the French in Aragon, Galicia free since 1809, Valencia still Spanish.
+- Whether a battle was fought outside Cádiz in early March is not set; none is mentioned.
+- The United States is left off the small map (it is off the sheet) and out of the text.
+
+**The divergence list.** 33 entries, oldest first, each with real history up to 27 March 1811 only. Sources:
+the table at the end of the story document, the differences file, the Maratha comparison, the notes on the
+real family, and live play of March 1811. "Settled, numbers estimated" is entered as settled with "about"
+in the text; "estimate" is kept for entries that rest on the game master's reckoning (Ocaña and the
+surviving army, trade). Not listed, because there is no real event to set them against or because they are
+only proposed: Pombal, the mounted Portuguese, Paraguay, Sir Robert Wilson, John's Garter.
+
+**Real-history statements to check.** Stated from general knowledge, not from a source read for this work:
+- That on 27 March 1811 the real Army of Portugal was still marching south from Guarda (the order was given
+  about 22 March and Ney was dismissed that day; the date the march was given up is deliberately not stated).
+- Coimbra retaken by Trant on 7 October 1810 with about 4,500 French; Masséna before the Lines "about 11 October".
+- The Côa, 24 July 1810: about 330 Allied and about 530 French lost.
+- Roliça: Delaborde's loss of about 600. Vimeiro: about 2,000 French and 13 guns.
+- Talavera's cost of "more than 5,000". Walcheren: about 40,000 sent, about 4,000 dead of fever.
+- Ocaña: about 18,000 Spanish lost.
+- Soult's force of about 20,000 in January 1811, and the Gebora on 19 February.
+- Alburquerque's death in London in February 1811.
+- Janssens's capitulation on 18 January 1806; the Cape fleet leaving Cork "about the end of August 1805".
+- Popham's force of about 1,600; Buenos Aires lost again on 12 August 1806; Liniers shot in August 1810.
+- Benavente on 29 December 1808; Oporto stormed on 29 March and retaken on 12 May 1809.
+- Paget and Lady Charlotte Wellesley: March 1809, married 1810.
+- Wallace's real march against Chandore is taken from the story document, not checked.

@@ -1,6 +1,7 @@
 import { PlayerView } from "@desk/contracts";
 import type { Belief, MapMarker, MarkerKind, Place, Unit, ViewBelief, ViewPerson, ViewUnit, World } from "@desk/contracts";
-import { formatGameTime, hoursBetween, hoursOfDaylightLeft } from "./time.ts";
+import { formatGameTime, hoursBetween, hoursOfDaylightLeft, isNight, minuteOfDay } from "./time.ts";
+import { buildSight, theatreForView, tierOf } from "./fog.ts";
 import { commas, describeComposition, parseReturn, snapshotOf, sumGuns, sumMen, type Snapshot } from "./returns.ts";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -120,10 +121,12 @@ export function buildPlayerView(world: World): PlayerView {
       ageHours: u.underEye ? 0 : round2(Math.max(0, hoursBetween(u.asOf, now))),
       source: u.underEye ? "own eyes" : "last return",
       confidence: u.underEye ? "certain" : "probable",
+      tier: tierOf({ own: true, underEye: u.underEye }),
       driftRadius: 0,
     });
   }
   const unitsById = new Map(world.units.map((u) => [u.id, u]));
+  const mySide = me?.side ?? ownUnits[0]?.side;
   for (const b of beliefs) {
     if (b.subject.kind !== "unit" || b.placeId === undefined) continue;
     if (b.subject.id !== undefined && ownIds.has(b.subject.id)) continue; // his own units have their own marker
@@ -149,6 +152,8 @@ export function buildPlayerView(world: World): PlayerView {
       ageHours: b.ageHours,
       source: b.source,
       confidence: b.confidence,
+      // A unit counts as of his own side only when it is a known unit on the side he serves.
+      tier: tierOf({ own: false, confidence: b.confidence, basis: b.basis, ageHours: b.ageHours, staleAfterHours: b.staleAfterHours, lost: b.state === "lost", otherSidePosition: subjectUnit === undefined || subjectUnit.side !== mySide }),
       driftRadius: kind === "stale" || kind === "lost" ? round2(Math.min(DRIFT_MAX, b.ageHours * DRIFT_UNITS_PER_HOUR)) : 0,
     });
   }
@@ -201,6 +206,22 @@ export function buildPlayerView(world: World): PlayerView {
     });
   const letters = world.letters.filter((l) => l.status === "arrived" && l.to === world.player.personId);
 
+  /* fog of war: watched ground, from his own units and his beliefs only */
+  const sight = buildSight({
+    map: world.map,
+    here: knownPlaces.get(here),
+    night: isNight(minuteOfDay(now), world.sunrise, world.sunset),
+    now,
+    ownForce,
+    ownAge: new Map(ownForce.map((u) => [u.id, u.underEye ? 0 : round2(Math.max(0, hoursBetween(u.asOf, now)))])),
+    ownIds,
+    beliefs,
+    knownPlaces,
+  });
+
+  /* the wider pictures: player-safe content, passed through; tied forces take their doubt from his beliefs */
+  const theatre = world.theatre ? theatreForView(world.theatre, beliefs, ownForce, (u) => describeComposition(u.composition)) : undefined;
+
   const view = {
     campaignName: world.campaignName,
     now,
@@ -222,6 +243,9 @@ export function buildPlayerView(world: World): PlayerView {
     places,
     routes,
     markers,
+    sight,
+    ...(theatre ? { theatre } : {}),
+    ...(world.strategic ? { strategic: world.strategic } : {}),
     background: world.background,
   };
   // Parsing copies the data and drops any field the view's schema does not name.

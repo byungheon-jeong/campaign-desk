@@ -66,6 +66,26 @@ export const MARKER_KIND_WORDS: Record<MapMarker["kind"], string> = {
   lost: "Lost track of",
 };
 
+export type Tier = "clear" | "likely" | "unknown";
+/** The marker's tier; an older server that sends none is read from the kind of marker. */
+export function tierOf(m: MapMarker): Tier {
+  const t = (m as { tier?: Tier }).tier;
+  if (t === "clear" || t === "likely" || t === "unknown") return t;
+  return m.kind === "own" || m.kind === "seen" ? "clear" : m.kind === "stale" || m.kind === "lost" ? "unknown" : "likely";
+}
+export const TIER_WORDS: Record<Tier, string> = { clear: "Clear", likely: "Very likely", unknown: "Unknown" };
+export const TIER_MEANS: Record<Tier, string> = {
+  clear: "seen, or certain and fresh",
+  likely: "good word, or ageing",
+  unknown: "a guess, a rumour, old or lost",
+};
+/** "Very likely: reported 3 hours ago by scouts on the ridge, probable." */
+export function tierSentence(m: MapMarker): string {
+  const t = tierOf(m);
+  const tail = t === "clear" ? "" : t === "likely" ? " He would act on it, but has not seen it himself just now." : m.kind === "lost" ? " It could be anywhere by now." : " Treat it as a guess.";
+  return `${TIER_WORDS[t]}: ${markerWords(m)}.${tail}`;
+}
+
 export function compositionWords(c: Component[]): string {
   const parts = c.filter((x) => x.men > 0).map((x) => `${x.men.toLocaleString("en-GB")} ${x.arm}`);
   return parts.length ? parts.join(", ") : "none";

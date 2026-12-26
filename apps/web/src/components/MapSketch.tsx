@@ -1,9 +1,10 @@
 /** The sketch map: hand-drawn SVG from the player's view. North is up. Not to scale. */
-import { useId, useMemo, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useId, useMemo, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import type { MapMarker, PlayerView, Place, Route } from "@desk/contracts";
-import { MARKER_KIND_WORDS, crossingWords, markerWords } from "../words.ts";
+import { MARKER_KIND_WORDS, TIER_MEANS, TIER_WORDS, ageShort, crossingWords, markerWords, tierOf, tierSentence, type Tier } from "../words.ts";
 import { buildLayout, crossingAt, routeRun, shortName, type Box, type GroundLabel, type Label } from "../mapLayout.ts";
 import { RELIEF_WORDS, SHOWN_BY_RELIEF, TERRAIN_WORDS, polyPath, type TerrainKind } from "../terrain.ts";
+import { useTheme } from "../theme.ts";
 import { buildRelief, groundAt, heightAt, taperPath, validElevation, type Frame } from "../relief.ts";
 
 type Pt = [number, number];
@@ -15,18 +16,6 @@ type Selected =
   | { type: "open"; at: Pt }
   | null;
 
-const darkQuery = () => (typeof window !== "undefined" && window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null);
-function useTheme(): "light" | "dark" {
-  return useSyncExternalStore(
-    (changed) => {
-      const q = darkQuery();
-      q?.addEventListener("change", changed);
-      return () => q?.removeEventListener("change", changed);
-    },
-    () => (darkQuery()?.matches ? "dark" : "light"),
-    () => "light",
-  );
-}
 const hits = (a: Box, b: Box, pad = 0) => a.x0 < b.x1 + pad && a.x1 > b.x0 - pad && a.y0 < b.y1 + pad && a.y1 > b.y0 - pad;
 const plainName = (t: string) => t.toLowerCase().replace(/^the\s+/, "").trim();
 
@@ -73,16 +62,24 @@ const PLACE_WORDS: Record<Place["kind"], string> = {
 };
 const ROUTE_WORDS: Record<Route["kind"], string> = { road: "Road", track: "Track", cross_country: "Across country" };
 
-function MarkerShape({ m, many }: { m: MapMarker; many?: boolean }) {
-  const hollow = m.kind === "own_detached" || m.kind === "reported" || m.kind === "lost";
+/** The block for a unit, drawn by how firmly he holds it: solid, hatched, or a dashed ghost. */
+function MarkerShape({ m, many, hatch }: { m: MapMarker; many?: boolean; hatch: string }) {
+  const tier = tierOf(m);
   return (
-    <g className={`mk side-${m.side} kind-${m.kind}`}>
+    <g className={`mk side-${m.side} kind-${m.kind} tier-${tier}`}>
       {many && <rect x={-1.5} y={-2.3} width={4.6} height={3} rx={0.5} className="mk-back" />}
-      <rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className={hollow ? "mk-hollow" : "mk-solid"} />
-      {m.kind === "lost" && <text className="mk-q" y={0.95} textAnchor="middle">?</text>}
+      {tier === "likely" && <rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="mk-under" />}
+      <rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className={tier === "clear" ? "mk-solid" : tier === "likely" ? "mk-likely" : "mk-ghost"}
+            style={tier === "likely" ? { fill: `url(#${hatch}-${m.side})` } : undefined} />
+      {tier === "unknown" && <text className="mk-q" y={0.95} textAnchor="middle">?</text>}
     </g>
   );
 }
+
+const SIDES = ["allied", "french", "neutral"] as const;
+const TIERS: Tier[] = ["clear", "likely", "unknown"];
+/** A patch of watched ground thins as its news ages: whole for a few hours, a third of itself after a day. */
+const patchStrength = (ageHours: number) => (ageHours <= 4 ? 1 : Math.max(0.3, 1 - ((ageHours - 4) / 20) * 0.7));
 
 function LabelText({ label, className }: { label: Label; className: string }) {
   return (
@@ -114,11 +111,24 @@ const GROUND_KEY: Record<Exclude<TerrainKind, "plain">, { words: string; draw: R
 };
 const GROUND_KEY_ORDER: Array<Exclude<TerrainKind, "plain">> = ["high_ground", "hills", "ridge", "valley", "wood", "marsh", "stream"];
 
-export function MapSketch({ view }: { view: PlayerView }) {
+function TierSwatch({ tier, hatch }: { tier: Tier; hatch: string }) {
+  return (
+    <g className={`mk tier-${tier}`}>
+      <rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className={tier === "clear" ? "mk-solid" : tier === "likely" ? "mk-likely" : "mk-ghost"}
+            style={tier === "likely" ? { fill: `url(#${hatch}-neutral)` } : undefined} />
+      {tier === "unknown" && <text className="mk-q" y={0.95} textAnchor="middle">?</text>}
+    </g>
+  );
+}
+
+export function MapSketch({ view, tabs }: { view: PlayerView; tabs?: ReactNode }) {
   const [sel, setSel] = useState<Selected>(null);
   const [hoverGround, setHoverGround] = useState<string | null>(null);
   const [mode, setMode] = useState<"close" | "whole">("close");
   const clipId = useId();
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const fogId = `fog${uid}`, hatchId = `hatch${uid}`, haloId = `halo${uid}`;
+  const sight = view.sight ?? [];
   const places = useMemo(() => new Map(view.places.map((p) => [p.id, p])), [view.places]);
   const lay = useMemo(() => buildLayout(view, mode), [view, mode]);
   const canClose = places.has(view.character.placeId);
@@ -206,11 +216,12 @@ export function MapSketch({ view }: { view: PlayerView }) {
   const itemSel = (it: { id: string; markers: MapMarker[] }): Selected =>
     it.markers.length > 1 ? { type: "group", id: it.id } : { type: "marker", id: it.markers[0]!.id };
   const itemOn = (it: { id: string; markers: MapMarker[] }) =>
-    (sel?.type === "group" && sel.id === it.id) || (sel?.type === "marker" && sel.id === it.markers[0]!.id && it.markers.length === 1);
+    (sel?.type === "group" && sel.id === it.id) || (sel?.type === "marker" && it.markers.some((m) => m.id === sel.id));
   const viewBox = lay.mode === "close" ? `0 0 ${W} ${H}` : "-3 -3 106 106";
 
   return (
     <figure className="map">
+      {tabs}
       <figcaption className="map-title">
         <span>{view.map.title}</span>
         <span className="map-caveat">{view.map.caveat || "Sketch, not to scale"}{elev?.caveat ? `. ${elev.caveat.replace(/[.\s]+$/, "")}` : ""}</span>
@@ -226,6 +237,32 @@ export function MapSketch({ view }: { view: PlayerView }) {
         <defs>
           {/* A surveyed sheet ends at its neat line; a bare sketch may run a little past it. */}
           <clipPath id={clipId}><rect x={lay.mode === "close" || elev ? 0 : -3} y={lay.mode === "close" || elev ? 0 : -3} width={lay.mode === "close" ? W : elev ? 100 : 106} height={lay.mode === "close" ? H : elev ? 100 : 106} /></clipPath>
+          {SIDES.map((side) => (
+            <pattern key={side} id={`${hatchId}-${side}`} className={`side-${side}`} patternUnits="userSpaceOnUse" width={0.95} height={0.95} patternTransform="rotate(-45)">
+              <rect width={0.95} height={0.95} className="hatch-bed" />
+              <rect width={0.95} height={0.4} className="hatch-line" />
+            </pattern>
+          ))}
+          {SIDES.map((side) => (
+            <radialGradient key={side} id={`${haloId}-${side}`} className={`side-${side}`}>
+              <stop offset="0" className="halo-in" /><stop offset="0.55" className="halo-mid" /><stop offset="1" className="halo-out" />
+            </radialGradient>
+          ))}
+          {sight.length > 0 && (
+            <>
+              {/* Fog: white is veiled. Each patch of watched ground rubs the veil away, wholly where he has eyes. */}
+              <radialGradient id={`${fogId}-eyes`}><stop offset="0" stopColor="#000" /><stop offset="0.6" stopColor="#000" /><stop offset="1" stopColor="#000" stopOpacity={0} /></radialGradient>
+              <radialGradient id={`${fogId}-own`}><stop offset="0" stopColor="#000" stopOpacity={0.86} /><stop offset="0.55" stopColor="#000" stopOpacity={0.86} /><stop offset="1" stopColor="#000" stopOpacity={0} /></radialGradient>
+              <radialGradient id={`${fogId}-report`}><stop offset="0" stopColor="#000" stopOpacity={0.7} /><stop offset="0.5" stopColor="#000" stopOpacity={0.7} /><stop offset="1" stopColor="#000" stopOpacity={0} /></radialGradient>
+              <mask id={fogId} maskUnits="userSpaceOnUse" x={-4} y={-4} width={W + 8} height={H + 8}>
+                <rect x={-4} y={-4} width={W + 8} height={H + 8} fill="#fff" />
+                {sight.map((p, i) => {
+                  const [x, y] = project(p.x, p.y);
+                  return <circle key={i} cx={x} cy={y} r={Math.max(1.5, p.radius * lay.scale * 1.3)} fill={`url(#${fogId}-${p.kind})`} opacity={p.kind === "eyes" ? 1 : patchStrength(p.ageHours)} />;
+                })}
+              </mask>
+            </>
+          )}
         </defs>
         {relief && (
           <g className="relief" clipPath={`url(#${clipId})`}>
@@ -295,10 +332,23 @@ export function MapSketch({ view }: { view: PlayerView }) {
             );
           })}
 
+        </g>
+
+        {sight.length > 0 && (
+          <g className="fog" aria-hidden="true">
+            {relief?.image && <rect className="fog-grey" x={-4} y={-4} width={W + 8} height={H + 8} mask={`url(#${fogId})`} clipPath={`url(#${clipId})`} />}
+            <rect className="fog-dim" x={-4} y={-4} width={W + 8} height={H + 8} mask={`url(#${fogId})`} clipPath={`url(#${clipId})`} />
+          </g>
+        )}
+
+        <g clipPath={`url(#${clipId})`}>
           {lay.drifts.map((d) => (
             <circle key={`d-${d.marker.id}`} className={`drift side-${d.marker.side}${d.ringOnly ? " ring-only" : ""}`} cx={d.x} cy={d.y} r={d.r}>
-              <title>{`${d.marker.label} could be anywhere inside this ring by now.`}</title>
+              <title>{d.marker.driftRadius > 0 ? `${d.marker.label} could be anywhere inside this ring by now.` : `${d.marker.label}: somewhere about here, if at all.`}</title>
             </circle>
+          ))}
+          {lay.items.filter((it) => it.inFrame && tierOf(it.markers[0]!) === "likely").map((it) => (
+            <circle key={`h-${it.id}`} className="about-here" cx={it.ax} cy={it.ay} r={4.4} fill={`url(#${haloId}-${it.markers[0]!.side})`} />
           ))}
         </g>
 
@@ -405,10 +455,10 @@ export function MapSketch({ view }: { view: PlayerView }) {
               <title>{words}</title>
               <g transform={`translate(${it.cx} ${it.cy})`}>
                 {on && <rect x={-3.1} y={-2.9} width={6.6} height={5.2} rx={0.9} className="mk-ring" />}
-                <MarkerShape m={m} many={many} />
+                <MarkerShape m={m} many={many} hatch={hatchId} />
               </g>
               {it.text && !it.text.hidden && <rect className="hit" x={it.text.box.x0} y={it.text.box.y0} width={it.text.box.x1 - it.text.box.x0} height={it.text.box.y1 - it.text.box.y0} />}
-              {it.text && <LabelText label={it.text} className={`mk-label side-${m.side} kind-${m.kind}`} />}
+              {it.text && <LabelText label={it.text} className={`mk-label side-${m.side} kind-${m.kind} tier-${tierOf(m)}`} />}
             </g>
           );
         })}
@@ -431,13 +481,38 @@ export function MapSketch({ view }: { view: PlayerView }) {
         </ul>
       )}
 
+      {view.markers.length > 0 && (
+        <div className="tiers" role="group" aria-label="How sure he is of each unit on the sketch">
+          {TIERS.map((t) => {
+            const ms = view.markers.filter((m) => tierOf(m) === t);
+            return (
+              <div key={t} className={`tier-col tier-${t}`}>
+                <h4><svg viewBox="-3 -2 6 4" aria-hidden="true" className="side-neutral"><TierSwatch tier={t} hatch={hatchId} /></svg>{TIER_WORDS[t]} <span className="count">{ms.length}</span></h4>
+                {ms.length === 0 ? <p className="quiet">Nothing.</p> : (
+                  <ul>
+                    {ms.map((m) => (
+                      <li key={m.id} className={`side-${m.side}`}>
+                        <button type="button" aria-pressed={sel?.type === "marker" && sel.id === m.id} onClick={pick({ type: "marker", id: m.id })}>
+                          <span className="tier-name">{m.label}</span>
+                          <span className="tier-what">{[m.strengthText, m.kind === "own" ? "with him" : m.ageHours < 0.75 ? "now" : `${ageShort(m.ageHours)} ago`].filter(Boolean).join(" · ")}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
       <div className="map-info" aria-live="polite">
         {selMarker && (
           <>
             <strong>{selMarker.label}</strong> <span className="tag">{MARKER_KIND_WORDS[selMarker.kind]}</span>
             <div>{selMarker.strengthText ? `Strength: ${selMarker.strengthText}.` : "Strength unknown."}</div>
-            <div className="cap">{markerWords(selMarker)}.</div>
-            {selMarker.kind === "stale" && selMarker.driftRadius > 0 && <div className="quiet">The dashed ring shows how far it could have moved since.</div>}
+            <div className={`tier-line tier-${tierOf(selMarker)}`}>{tierSentence(selMarker)}</div>
+            {tierOf(selMarker) === "unknown" && <div className="quiet">{selMarker.driftRadius > 0 ? "The dashed ring shows how far it could have moved since." : "The dashed ring is only \"somewhere about here\"."}</div>}
           </>
         )}
         {selGroup && (
@@ -490,17 +565,27 @@ export function MapSketch({ view }: { view: PlayerView }) {
 
       <ul className="map-legend" aria-label="Key">
         <li><svg viewBox="-4 -4 8 8"><circle r={3.1} className="here-halo" /><circle r={2} className="here-ring" /><circle r={0.9} className="lg-dot" /></svg>{who} is here</li>
-        <li><svg viewBox="-3 -2 6 4"><rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="lg own" /></svg>His, with him</li>
-        <li><svg viewBox="-3 -2 6 4"><rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="lg own hollow" /></svg>His, by report</li>
-        <li><svg viewBox="-3 -2 6 4"><rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="lg foe" /></svg>Enemy in sight</li>
-        <li><svg viewBox="-3 -2 6 4"><rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="lg foe hollow" /></svg>Reported</li>
-        <li><svg viewBox="-3 -2 6 4"><rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="lg foe faded" /></svg>Old report</li>
-        <li><svg viewBox="-3 -2 6 4"><rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="lg foe ghost" /></svg>Lost</li>
+        <li><svg viewBox="-3 -2 6 4"><rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="lg own" /></svg>His side</li>
+        <li><svg viewBox="-3 -2 6 4"><rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="lg foe" /></svg>The enemy</li>
         {view.routes.some((r) => r.kind === "road" && (elev || r.path?.length)) && <li><svg viewBox="-4 -2 8 4" className="route route-road"><path className="route-line" d="M -4 0 H 4" /><path className="route-bed" d="M -4 0 H 4" /></svg>Road</li>}
         {view.routes.some((r) => r.kind === "track" && (elev || r.path?.length)) && <li><svg viewBox="-4 -2 8 4" className="route route-track"><path className="route-line" d="M -4 0 H 4" /></svg>Track</li>}
         {view.routes.some((r) => r.kind === "cross_country" && (elev || r.path?.length)) && <li><svg viewBox="-4 -2 8 4" className="route route-cross_country"><path className="route-line" d="M -4 0 H 4" /></svg>Across country</li>}
         <li><svg viewBox="-3 -2 6 4" className="crossing is-bridge">{BRIDGE_MARK}</svg>Bridge</li>
         <li><svg viewBox="-3 -2 6 4" className="crossing is-ford">{FORD_MARK}</svg>Ford</li>
+      </ul>
+      <ul className="map-legend fog-legend" aria-label="Key to the fog of war">
+        <li className="legend-head">How sure</li>
+        {TIERS.map((t) => (
+          <li key={t}><svg viewBox="-3 -2 6 4" className="side-neutral" aria-hidden="true"><TierSwatch tier={t} hatch={hatchId} /></svg><span><b>{TIER_WORDS[t]}</b>: {TIER_MEANS[t]}</span></li>
+        ))}
+        {sight.length > 0 && (
+          <>
+            <li className="legend-break" aria-hidden="true" /><li className="legend-head">The ground</li>
+            <li><span className="fog-key fog-key-0" aria-hidden="true" />Bright: he sees it</li>
+            <li><span className="fog-key fog-key-1" aria-hidden="true" />Dimmer: he has word of it</li>
+            <li><span className="fog-key fog-key-2" aria-hidden="true" />Dim: nobody is watching</li>
+          </>
+        )}
       </ul>
       {relief && (
         <ul className="map-legend relief-legend" aria-label="Key to the relief">

@@ -4,7 +4,7 @@
  * "View units" are SVG user units: the map is always 100 wide; text sizes are constant in them.
  */
 import type { MapMarker, PlayerView, Place } from "@desk/contracts";
-import { ageShort, ageWords } from "./words.ts";
+import { ageShort, ageWords, tierOf } from "./words.ts";
 import { buildTerrain, inside, spline, type TerrainFeature, type TerrainShape } from "./terrain.ts";
 
 export type Pt = [number, number];
@@ -468,8 +468,10 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
   const drifts: DriftItem[] = [];
   for (const it of items) {
     for (const m of it.markers) {
-      if (m.kind !== "stale" || m.driftRadius <= 0) continue;
-      const r = m.driftRadius * scale;
+      // Anything he is unsure of has a ring: as wide as it could have moved, or a plain "somewhere about here".
+      const unknown = tierOf(m) === "unknown";
+      if (!unknown && (m.kind !== "stale" || m.driftRadius <= 0)) continue;
+      const r = (m.driftRadius > 0 ? m.driftRadius : 5) * scale;
       drifts.push({ marker: m, x: it.ax, y: it.ay, r, ringOnly: r > 14 || !it.inFrame });
     }
   }

@@ -3,7 +3,7 @@
  * Truth side of the barrier: nothing on the player's side may import this file.
  */
 import type { Roll, World } from "@desk/contracts";
-import { SIDE_WORD, compositionText } from "../player/view-text.js";
+import { SIDE_WORD, compositionText, strategicText, theatreText } from "../player/view-text.js";
 
 function section(title: string, lines: string[]): string {
   return `## ${title}\n${lines.length ? lines.join("\n") : "(none)"}`;
@@ -90,6 +90,14 @@ export function worldText(world: World): string {
     section("The character's standing orders", (world.standingOrders ?? []).map((s) => `- ${s}`)),
     section("What the character currently believes (this is all he knows of the above)", beliefs),
     section("Letters", letters),
+    section(
+      "The operational sheet (SHOWN TO THE PLAYER: the campaign as a whole, as his side understands it; changed only by update_theatre_force and set_theatre_place)",
+      world.theatre ? [theatreText(world.theatre, { ids: true })] : ["This campaign has no operational sheet. Do not use update_theatre_force or set_theatre_place."],
+    ),
+    section(
+      "The strategic sheet (SHOWN TO THE PLAYER: the war and its politics, and how this timeline differs from real history; changed only by update_strategic and note_divergence)",
+      world.strategic ? [strategicText(world.strategic, { ids: true })] : ["This campaign has no strategic sheet. Do not use update_strategic or note_divergence."],
+    ),
   ].join("\n\n");
 }
 

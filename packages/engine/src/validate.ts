@@ -38,6 +38,11 @@ function seenByPlayer(w: World, e: Effect): string | undefined {
       return `${hero} is told his new intent`;
     case "move_player":
       return `${hero} knows where he himself goes`;
+    case "update_theatre_force":
+    case "set_theatre_place":
+    case "update_strategic":
+    case "note_divergence":
+      return `the operational and strategic sheets are shown to ${hero}`;
     case "send_letter":
       return e.to === w.player.personId ? `the letter is addressed to ${hero}` : undefined;
     case "apply_loss": {
@@ -186,6 +191,10 @@ export function validatePlan(world: World, planIn: RefereePlan, order?: Confirme
         for (const m of leaks(`${e.statement}\n${e.source}`, tells)) {
           add(`${at}: the statement or source contains the guarded phrase "${m}". If ${heroName(world)} is really learning that hidden fact here, make the subject {"kind":"matter","id":"<the fact's id>"}; otherwise reword it`);
         }
+      }
+      if (e.type === "update_theatre_force" || e.type === "set_theatre_place" || e.type === "update_strategic" || e.type === "note_divergence") {
+        // Every word of these goes on a sheet the player reads.
+        for (const m of leaks(stringsIn(e).join("\n"))) add(`${at}: the wider pictures are shown to ${heroName(world)}, and this gives away something hidden ("${m}")`);
       }
       if (e.type === "send_letter" && e.to === world.player.personId) {
         for (const m of leaks(e.summary)) add(`${at}: the summary of a letter to ${heroName(world)} gives away something hidden ("${m}")`);

@@ -8,6 +8,8 @@
 import type { z } from "zod";
 import type { World, Situation } from "@desk/contracts";
 import { buildElevation, smoothLine, windingPath, type Pt, type ReliefSetting } from "./relief";
+import { rawTheatre } from "./theatre/theatre";
+import { rawStrategic } from "./theatre/strategic";
 
 type WorldInput = z.input<typeof World>;
 type SituationInput = z.input<typeof Situation>;
@@ -1035,6 +1037,9 @@ export const rawWorld: WorldInput = {
   standingOrders,
   background,
   hiddenBackground,
+  // The wider pictures: the Peninsula and the war as an informed Allied officer would know them. See NOTES.md, section 12.
+  theatre: rawTheatre,
+  strategic: rawStrategic,
 };
 
 /* ───────────── the opening decision ───────────── */

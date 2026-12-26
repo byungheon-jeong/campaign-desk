@@ -5,6 +5,7 @@
 import { MemoryEntry } from "@desk/contracts";
 import type { GameTime, PlayerView, Resolution, Roll, Situation, Turn, World } from "@desk/contracts";
 import { leakCheck, stringsIn } from "./leak.ts";
+import { WIDER_PREFIX } from "./effects.ts";
 import { formatGameTime } from "./time.ts";
 import { buildPlayerView } from "./view.ts";
 
@@ -137,9 +138,15 @@ export function chronicleEntries(turn: Turn, before: World, after: Resolution, n
     p.push("Chances taken:");
     for (const r of digest.rolls.open) say(`- ${r.name}: odds ${r.odds}%, rolled ${r.roll}, ${r.pass ? "passed" : "failed"}${r.line ? `. ${r.line}` : ""}`);
   }
-  if (digest.lines.length) {
+  const wider = digest.lines.filter((l) => l.startsWith(WIDER_PREFIX));
+  const near = digest.lines.filter((l) => !l.startsWith(WIDER_PREFIX));
+  if (near.length) {
     p.push("What he saw and heard:");
-    for (const l of digest.lines) say(`- ${l}`);
+    for (const l of near) say(`- ${l}`);
+  }
+  if (wider.length) {
+    p.push("News of the wider war (the operational and strategic sheets changed):");
+    for (const l of wider) say(`- ${l.slice(WIDER_PREFIX.length).replace(/^./, (c) => c.toUpperCase())}`);
   }
   say(`Why play stopped: ${digest.stopsBecause}`);
   if (nextHeadline !== undefined && nextHeadline.trim() !== "") say(`Next: ${nextHeadline.trim()}`);

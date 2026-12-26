@@ -89,6 +89,16 @@ describe("the referee's instructions agree with the engine", () => {
       [/letter to .{1,40} gives away/, "no marker of a fact the character has not learned"],
       [/label of factor/, "the label of every factor"],
       [/already appears in what .{1,40} knows/, "must not already appear anywhere in what the character knows"],
+      [/a new force needs/, "a new force needs name, side, strengthText, lon, lat, stance and note"],
+      [/there is nothing of that id on the operational sheet to remove/, '"remove" needs a forceId that is on the sheet'],
+      [/is outside the operational sheet/, "must lie inside the sheet's bounds"],
+      [/unknown theatre place/, "set_theatre_place needs the id of a place on the operational sheet"],
+      [/after the end of this turn/, "sortDate must not be after the end of this turn"],
+      [/divergence ".{1,20}" needs/, "its when, topic, otl and ittl must not be empty"],
+      [/has no operational sheet/, "refused when the campaign has no such sheet"],
+      [/has no strategic sheet/, "refused when the campaign has no such sheet"],
+      [/the operational and strategic sheets are shown to/, "refused inside a sealed check"],
+      [/the wider pictures are shown to .{1,40}, and this gives away something hidden/, "refused if any text in them holds a marker"],
     ];
     const source = engine("validate.ts") + effects;
     for (const [fault, rule] of rules) {

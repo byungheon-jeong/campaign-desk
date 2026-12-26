@@ -106,7 +106,10 @@ const PALETTE: Record<"light" | "dark", { low: RGB; mid: RGB; high: RGB; shadow:
   dark: { low: [33, 43, 38], mid: [41, 38, 33], high: [60, 48, 36], shadow: [13, 12, 10], lit: [112, 100, 82], dark: 0.72, bright: 0.66 },
 };
 
-function shade(e: Elevation, f: Frame, theme: "light" | "dark"): string {
+/** Calm water for sheets drawn on real geography, where ground at or below nought is sea. */
+const SEA: Record<"light" | "dark", RGB> = { light: [203, 215, 222], dark: [27, 36, 44] };
+
+function shade(e: Elevation, f: Frame, theme: "light" | "dark", sea = false, gain = 1): string {
   if (typeof document === "undefined") return "";
   const W = 880, H = Math.max(2, Math.round((W * f.vh) / f.vw));
   const canvas = document.createElement("canvas");
@@ -135,9 +138,13 @@ function shade(e: Elevation, f: Frame, theme: "light" | "dark"): string {
       const t = (h - min) / span;
       const [a, b, u] = t < 0.42 ? [pal.low, pal.mid, t / 0.42] : [pal.mid, pal.high, (t - 0.42) / 0.58];
       // Shadow on slopes turned from the light, a touch more on any steep ground; a soft light on the lit side.
-      const sh = lit < 0 ? Math.min(1, -lit / 0.55) * pal.dark + steep * 0.12 : steep * 0.16;
-      const hi = lit > 0 ? Math.min(1, lit / 0.26) * pal.bright : 0;
+      const sh = (lit < 0 ? Math.min(1, -lit / 0.55) * pal.dark + steep * 0.12 : steep * 0.16) * gain;
+      const hi = (lit > 0 ? Math.min(1, lit / 0.26) * pal.bright : 0) * gain;
       const p = (j * W + i) * 4;
+      if (sea && h <= 0) {
+        d[p] = SEA[theme][0]; d[p + 1] = SEA[theme][1]; d[p + 2] = SEA[theme][2]; d[p + 3] = 255;
+        continue;
+      }
       for (let c = 0; c < 3; c++) {
         let v = a[c]! + (b[c]! - a[c]!) * u;
         v += (pal.lit[c]! - v) * hi;
@@ -321,6 +328,17 @@ function keep<T>(cache: Map<string, T>, key: string, make: () => T): T {
   if (cache.size > 8) cache.delete(cache.keys().next().value!);
   return made;
 }
+
+/**
+ * Shading only, for a sheet at the scale of a country: no contours. The picture is the whole grid,
+ * square; the caller stretches it across its own frame. With `sea`, ground at or below
+ * nought is painted as water; without, it is painted as the lowest land (for a caller that clips to a coast).
+ */
+export function buildShade(e: Elevation, theme: "light" | "dark", sea: boolean): string {
+  const whole: Frame = { vx: 0, vy: 0, vw: 100, vh: 100, scale: 1, ox: 0, oy: 0 };
+  return keep(images, `geo|${signature(e)}|${theme}|${sea}`, () => shade(e, whole, theme, sea, 0.62));
+}
+export const SEA_COLOUR = { light: `rgb(${SEA.light.join(",")})`, dark: `rgb(${SEA.dark.join(",")})` };
 
 export function validElevation(e: MapSketch["elevation"] | undefined): e is Elevation {
   return !!e && e.cols >= 2 && e.rows >= 2 && e.heights.length >= e.cols * e.rows;
