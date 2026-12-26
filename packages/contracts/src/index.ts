@@ -77,6 +77,27 @@ export const MapSketch = z.object({
   caveat: z.string(),
   rivers: z.array(z.object({ id: z.string(), name: z.string(), points: z.array(z.tuple([z.number(), z.number()])) })),
   labels: z.array(z.object({ text: z.string(), x: z.number(), y: z.number() })).default([]),
+  /**
+   * The lie of the land, as the character knows it: high ground, ridges, woods, valleys, marsh.
+   * Drawn under everything else so the map reads as country, not as a diagram.
+   * Areas are closed outlines; ridges and valleys are lines along the crest or the floor.
+   */
+  terrain: z
+    .array(
+      z.object({
+        id: z.string(),
+        kind: z.enum(["high_ground", "hills", "ridge", "valley", "wood", "marsh", "plain", "stream"]),
+        name: z.string().optional(),
+        /** Same 0..100 grid as places. */
+        points: z.array(z.tuple([z.number(), z.number()])).min(2),
+        /** 1 low rolling ground .. 3 steep or high. Only for high_ground, hills and ridge. */
+        relief: z.number().int().min(1).max(3).default(1),
+        /** What it means for movement or sight, in a few words: "steep, no guns", "dense oak, hides a brigade". */
+        note: z.string().optional(),
+        invented: z.boolean().default(false),
+      }),
+    )
+    .default([]),
 });
 export type MapSketch = z.infer<typeof MapSketch>;
 
