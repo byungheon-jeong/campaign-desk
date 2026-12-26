@@ -57,8 +57,8 @@ describe("non-interference", () => {
 
   it("answers given behind the curtain are not fed back to the ask role", () => {
     const history: QAEntry[] = [
-      { id: "1", at: "2026-12-26T00:00:00Z", question: "How far is the ford?", mode: "charles", answer: "Two miles.", suggestOutside: false },
-      { id: "2", at: "2026-12-26T00:01:00Z", question: "What does Reynier intend?", mode: "reveal", answer: HIDDEN_A.intent, suggestOutside: false },
+      { id: "1", at: "2026-12-26T00:00:00Z", question: "How far is the ford?", mode: "charles", answer: "Two miles.", suggestOutside: false, sources: [], spoiler: false },
+      { id: "2", at: "2026-12-26T00:01:00Z", question: "What does Reynier intend?", mode: "reveal", answer: HIDDEN_A.intent, suggestOutside: false, sources: [], spoiler: false },
     ];
     const text = playerPrompts(history);
     expect(text).toContain("Two miles.");
@@ -89,7 +89,7 @@ describe("the barrier in the source", () => {
   const playerFiles = readdirSync(playerDir).map((f) => join(playerDir, f));
 
   it("covers the three player-side roles", () => {
-    expect(playerFiles.map((f) => f.slice(playerDir.length + 1)).sort()).toEqual(["ask.ts", "interpret.ts", "narrate.ts", "rules.ts", "view-text.ts"]);
+    expect(playerFiles.map((f) => f.slice(playerDir.length + 1)).sort()).toEqual(["ask.ts", "interpret.ts", "memory-text.ts", "narrate.ts", "rules.ts", "view-text.ts"]);
   });
 
   it("no player-side file, nor anything it imports, names the World type or reaches the truth side", () => {

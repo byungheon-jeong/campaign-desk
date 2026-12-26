@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { PlayerDigest, PlayerView, TurnState } from "@desk/contracts";
+import { MemoryEntry, PlayerDigest, PlayerView, TurnState } from "@desk/contracts";
 import type { Turn, World } from "@desk/contracts";
-import { addMinutes, buildPlayerView, canTransition, formatGameTime, leakCheck, oddsFor, publicRolls, resolveTurn, toPublicTurn, totalMen, validatePlan } from "../src/index.ts";
+import { addMinutes, buildPlayerView, canTransition, chronicleEntries, memoryTerms, settingLine, formatGameTime, leakCheck, oddsFor, publicRolls, resolveTurn, toPublicTurn, totalMen, validatePlan } from "../src/index.ts";
 import { HIDDEN_WORDS, check, makeWorld, order, plan, type EffectInput } from "./fixture.ts";
 
 const lower = (x: unknown) => JSON.stringify(x).toLowerCase();
@@ -680,5 +680,145 @@ describe("review findings", () => {
     expect(foe().where).toBe("Eastby, as last reported");
     w.beliefs = w.beliefs.filter((b) => b.id !== "b1");
     expect(foe().where).toBe("whereabouts not known");
+  });
+});
+
+describe("long memory", () => {
+  const w0 = makeWorld();
+  const view0 = buildPlayerView(w0);
+  const sit = {
+    headline: "Movement at Low Ford",
+    recap: "The brigade lies hidden.",
+    scene: "Baker points towards Eastby. Nothing stirs on Bare Hill.",
+    knows: ["Enemy Corps is camped."],
+    suspects: [],
+    unknown: [],
+    options: ["A", "B", "C"].map((key) => ({ key: key as "A", title: "t", plan: "p", gain: "g", risk: "r" })),
+  };
+
+  it("passes terrain through to the view unchanged", () => {
+    const w = makeWorld();
+    const terrain = [
+      { id: "t1", kind: "ridge" as const, name: "Long Ridge", points: [[10, 10], [30, 12]] as [number, number][], relief: 2, note: "steep, no guns", invented: true },
+      { id: "t2", kind: "wood" as const, points: [[35, 45], [45, 45], [45, 55]] as [number, number][], relief: 1, invented: false },
+    ];
+    w.map.terrain = structuredClone(terrain);
+    const v = buildPlayerView(w);
+    expect(v.map.terrain).toEqual(terrain);
+    expect(buildPlayerView(makeWorld()).map.terrain).toEqual([]);
+  });
+
+  it("memoryTerms: names in play, lower case, no duplicates, at most 24", () => {
+    const terms = memoryTerms(view0, sit, "Send Able to Stone Bridge");
+    expect(terms.slice(0, 3)).toEqual(["oak wood", "light brigade", "hill picket"]);
+    for (const t of ["low ford", "eastby", "bare hill", "lieutenant baker", "captain able", "stone bridge", "enemy corps"]) expect(terms).toContain(t);
+    expect(terms).not.toContain("farham");
+    expect(terms).not.toContain("lord chief");
+    expect(new Set(terms).size).toBe(terms.length);
+    expect(terms.every((t) => t === t.toLowerCase())).toBe(true);
+    noHidden(terms);
+    // "ford" inside "Fordham" is not a mention of Low Ford; without the order Able is not in play.
+    const fewer = memoryTerms(view0, { ...sit, headline: "Fordham", scene: "Quiet." });
+    expect(fewer).not.toContain("low ford");
+    expect(fewer).not.toContain("captain able");
+    const crowded = structuredClone(view0);
+    for (let i = 0; i < 40; i++) crowded.places.push({ ...crowded.places[0]!, id: `p${i}`, name: `Hamlet ${i}` });
+    const many = memoryTerms(crowded, { ...sit, scene: crowded.places.map((p) => p.name).join(", ") });
+    expect(many).toHaveLength(24);
+  });
+
+  it("settingLine: one player-safe paragraph", () => {
+    const w = makeWorld();
+    w.background = "Charles Test commands a light brigade on the west bank.\n\nSecond paragraph, not used.";
+    const s = settingLine(w);
+    expect(s).toBe("Test campaign. The player's character is Charles Test, Brigadier. The date is Wednesday 27 March 1811, 3 pm. Charles Test commands a light brigade on the west bank.");
+    expect(s).not.toContain("\n");
+    noHidden(s);
+  });
+
+  it("validatePlan: research requests", () => {
+    const w = makeWorld();
+    expect(validatePlan(w, plan({ researchRequests: ["How wide is the river at the ford?", "PANGOLIN burn the mill: what did such patrols carry?"] }))).toEqual([]);
+    expect(validatePlan(w, plan({ researchRequests: ["ok", "  "] })).join("\n")).toMatch(/researchRequests\[1\] is empty/);
+    expect(validatePlan(w, { ...plan(), researchRequests: ["a", "b", "c", "d"] }).join("\n")).toMatch(/too many researchRequests: 4/);
+    expect(validatePlan(w, plan())).toEqual([]);
+  });
+
+  const SEALED = ["KOOKABURRA", "sealed gully ambush", "MARMOSET-FACTOR", "gully picket wiped"];
+  function played(seed: number) {
+    const w = makeWorld();
+    const p = plan({
+      reasoning: "The patrol will try the ford. NUMBAT-REASONING.",
+      elapsedMinutes: 60,
+      fixFacts: [{ statement: "The patrol carries torches for the mill.", leakMarkers: ["torches for the mill"] }],
+      always: [{ type: "observe", subject: { kind: "unit", id: "enemy1" }, statement: "Dust rises over Eastby.", placeId: "town", confidence: "probable", basis: "saw", source: "own eyes" }],
+      checks: [
+        check({ id: "watch", name: "The watch on Low Ford holds", factors: [{ label: "good cover", mod: 10 }], passLine: "The vedettes see without being seen.", failLine: "A vedette is spotted from Eastby." }),
+        check({ id: "amb", name: "KOOKABURRA sealed gully ambush", visibility: "sealed", passLine: undefined, failLine: undefined, factors: [{ label: "MARMOSET-FACTOR", mod: -5 }],
+          onPass: [{ type: "set_fact", statement: "The enemy patrol was cut up: gully picket wiped out.", leakMarkers: ["gully picket wiped"] }, { type: "move_unit", unitId: "enemy2", toPlaceId: "town" }],
+          onFail: [{ type: "set_fact", statement: "The enemy patrol got clear: gully picket wiped nothing.", leakMarkers: ["gully picket wiped"] }, { type: "set_person", personId: "foe", placeId: "far" }] }),
+      ],
+      stopsBecause: "The picket reports movement.",
+    });
+    expect(validatePlan(w, p)).toEqual([]);
+    const res = resolveTurn(w, order, p, seed);
+    const turn: Turn = { id: "turn-3", seq: 3, state: "rolled", startedAt: w.now, situation: sit, order, plan: p, seed, rolls: res.rolls, digest: res.digest, qa: [] };
+    return { w, p, res, turn };
+  }
+
+  it("chronicleEntries: the player's entry holds what he saw and nothing sealed", () => {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const { w, res, turn } = played(seed);
+      const { player, hidden } = chronicleEntries(turn, w, res, "Dust over Eastby");
+      expect(MemoryEntry.parse(player)).toEqual(player);
+      expect(player).toMatchObject({ id: "turn-3:player", kind: "turn", audience: "player", gameDate: "1811-03-27T15:00", turnSeq: 3, spoiler: false, createdAt: "1811-03-27T16:00:00.000Z" });
+      expect(hidden).toMatchObject({ id: "turn-3:hidden", kind: "turn", audience: "hidden", gameDate: "1811-03-27T15:00", turnSeq: 3 });
+      expect(player.title).toBe("27 March 1811, 3 pm to 4 pm: Stay hidden and watch the ford.");
+      expect(player.text).toContain("Order: Stay hidden and watch the ford.");
+      expect(player.text).toContain("The watch on Low Ford holds: odds 65%");
+      expect(player.text).toMatch(/The vedettes see without being seen\.|A vedette is spotted from Eastby\./);
+      expect(player.text).toContain("Dust rises over Eastby.");
+      expect(player.text).toContain("Why play stopped: The picket reports movement.");
+      expect(player.text).toContain("Next: Dust over Eastby");
+      for (const t of ["oak wood", "light brigade", "low ford", "eastby"]) expect(player.tags).toContain(t);
+      const all = JSON.stringify(player);
+      expect(leakCheck(res.world, all)).toEqual([]);
+      noHidden(player);
+      for (const s of [...SEALED, "NUMBAT", "torches for the mill"]) expect(all.toLowerCase()).not.toContain(s.toLowerCase());
+
+      expect(hidden.text).toContain("NUMBAT-REASONING");
+      expect(hidden.text).toContain("The patrol carries torches for the mill.");
+      expect(hidden.text).toMatch(/\[sealed\] KOOKABURRA sealed gully ambush: odds 50% \(MARMOSET-FACTOR -5\); rolled \d+; (passed|failed)/);
+      expect(hidden.text).toMatch(/\[open\] The watch on Low Ford holds: odds 65%/);
+      expect(hidden.text).toContain("clock_advanced");
+      const sealedPassed = res.rolls.find((r) => r.checkId === "amb")!.pass;
+      expect(hidden.tags).toContain(sealedPassed ? "enemy patrol" : "marshal foe");
+      expect(hidden.tags).toContain("enemy corps");
+      expect(hidden.tags).toContain("eastby");
+    }
+    const outcomes = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((s) => played(s).res.rolls.find((r) => r.checkId === "amb")!.pass));
+    expect(outcomes.size).toBe(2);
+  });
+
+  it("chronicleEntries: deterministic, takes a clock time, and drops lines that would leak", () => {
+    const { w, res, turn } = played(3);
+    expect(chronicleEntries(turn, w, res)).toEqual(chronicleEntries(turn, w, res));
+    expect(chronicleEntries(turn, w, res).player.text).not.toContain("Next:");
+    const stamped = chronicleEntries(turn, w, res, undefined, "2026-12-26T10:00:00.000Z");
+    expect(stamped.player.createdAt).toBe("2026-12-26T10:00:00.000Z");
+    expect(stamped.hidden.createdAt).toBe("2026-12-26T10:00:00.000Z");
+    // A headline or an order that names a hidden matter is left out, not filed.
+    const bad: Turn = { ...turn, order: { ...order, readBack: { ...order.readBack, restated: "Ride to stop them: burn the mill is their order." } } };
+    const e = chronicleEntries(bad, w, res, "They mean to burn the mill");
+    expect(leakCheck(res.world, JSON.stringify(e.player))).toEqual([]);
+    expect(e.player.title).toBe("27 March 1811, 3 pm to 4 pm: orders given");
+    expect(e.player.text).not.toContain("Next:");
+    expect(() => chronicleEntries({ ...turn, plan: undefined }, w, res)).toThrow(/no plan/);
+    // A span that crosses midnight names both days; a long order is shortened.
+    const long: Turn = { ...turn, order: { ...order, readBack: { ...order.readBack, restated: "Stay hidden in the wood and watch the ford with every vedette that can be spared, and send word at once if anything at all moves on the far bank" } } };
+    const night = chronicleEntries(long, w, { ...res, digest: { ...res.digest, to: "1811-03-28T06:30" } });
+    expect(night.player.title.startsWith("27 March 1811, 3 pm to 28 March 1811, 6.30 am: Stay hidden")).toBe(true);
+    expect(night.player.title.endsWith("…")).toBe(true);
+    expect(night.player.title.length).toBeLessThan(140);
   });
 });

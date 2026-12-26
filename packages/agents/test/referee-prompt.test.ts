@@ -36,15 +36,15 @@ describe("the referee's instructions agree with the engine", () => {
 
   it("says what the player is shown of an open check, and what a sealed check may not hold", () => {
     expect(prompt).toContain("its name, the label of every factor with its number, the odds, and passLine or failLine");
-    expect(prompt).toContain("must contain only what Charles can see or already knows");
-    expect(prompt).toContain("A sealed check's onPass and onFail must contain nothing Charles would see");
-    for (const kind of ["observe", "lose_track", "reveal_place", "reveal_route", "set_intent", "move_player", "a send_letter addressed to Charles"]) expect(prompt).toContain(kind);
+    expect(prompt).toContain("must contain only what the character can see or already knows");
+    expect(prompt).toContain("A sealed check's onPass and onFail must contain nothing the character would see");
+    for (const kind of ["observe", "lose_track", "reveal_place", "reveal_route", "set_intent", "move_player", "a send_letter addressed to the character"]) expect(prompt).toContain(kind);
     expect(prompt).toContain("First a sealed check for the event itself");
     expect(prompt).toContain("Then an open check with onlyIf on the sealed one");
   });
 
   it("explains crossings, letters, going with a unit, and how a fact is learned", () => {
-    expect(prompt).toContain("but not what Charles believes");
+    expect(prompt).toContain("but not what the character believes");
     expect(prompt).toContain('an observe whose subject is {"kind":"route","id": that route}');
     expect(prompt).toContain('"from" and "to" are person ids');
     expect(prompt).toContain("he reads the summary and the whole body");
@@ -58,7 +58,7 @@ describe("the referee's instructions agree with the engine", () => {
     expect(constant(leak, "MARKER_MIN_WORDS")).toBe(2);
     expect(prompt).toContain("at least two words and twelve characters");
     expect(prompt).toContain("never be a single word, a bare name");
-    expect(prompt).toContain("must not already appear anywhere in what Charles knows or in his order");
+    expect(prompt).toContain("must not already appear anywhere in what the character knows or in his order");
     expect(prompt).not.toContain("distinctive words or names");
   });
 
@@ -86,9 +86,9 @@ describe("the referee's instructions agree with the engine", () => {
       [/in the time allowed/, "must fit inside elapsedMinutes"],
       [/move_player moves no unit/, "that unit must end the turn at the same place"],
       [/contains the guarded phrase/, "Any other observe whose statement or source contains a marker"],
-      [/letter to Charles gives away/, "no marker of a fact Charles has not learned"],
+      [/letter to .{1,40} gives away/, "no marker of a fact the character has not learned"],
       [/label of factor/, "the label of every factor"],
-      [/already appears in what Charles knows/, "must not already appear anywhere in what Charles knows"],
+      [/already appears in what .{1,40} knows/, "must not already appear anywhere in what the character knows"],
     ];
     const source = engine("validate.ts") + effects;
     for (const [fault, rule] of rules) {
@@ -100,11 +100,11 @@ describe("the referee's instructions agree with the engine", () => {
   it("is what the referee is actually sent, and the record shows a crossing he is wrong about", () => {
     const world = makeWorld(HIDDEN_A);
     expect(buildRefereeCall({ world, situation, order, recent: [] }).system).toBe(REFEREE_SYSTEM);
-    expect(worldText(world)).not.toContain("CHARLES STILL BELIEVES");
+    expect(worldText(world)).not.toContain("THE CHARACTER STILL BELIEVES");
     const r1 = world.routes.find((r) => r.id === "r1")!;
     r1.knownCrossing = { ...r1.crossing! };
     r1.crossing = { foot: false, horse: false, guns: false, note: "In flood." };
     const text = worldText(world);
-    expect(text).toContain("river crossing: foot no, horse no, guns no (In flood.). CHARLES STILL BELIEVES this crossing is: foot yes, horse yes, guns no.");
+    expect(text).toContain("river crossing: foot no, horse no, guns no (In flood.). THE CHARACTER STILL BELIEVES this crossing is: foot yes, horse yes, guns no.");
   });
 });

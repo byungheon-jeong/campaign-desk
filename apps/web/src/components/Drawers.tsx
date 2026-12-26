@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { Letter, PlayerView, TurnPublic, ViewBelief } from "@desk/contracts";
+import type { Letter, MemoryEntry, PlayerView, TurnPublic, ViewBelief } from "@desk/contracts";
 import type { Api } from "../api.ts";
 import { gameTimeWords, sourcedWords } from "../words.ts";
 import { DigestLines, RollsTable } from "./Rolls.tsx";
+import { Markdown } from "./Markdown.tsx";
+import { SourceList, SpoilerGate, filedWords } from "./Research.tsx";
 
-export type DrawerName = "reports" | "letters" | "people" | "journal" | "settings";
+export type DrawerName = "reports" | "letters" | "people" | "journal" | "chronicle" | "notes" | "settings";
 
 export function Drawer({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => {
@@ -148,5 +150,115 @@ export function Journal({ api }: { api: Api }) {
         </li>
       ))}
     </ol>
+  );
+}
+
+const failWords = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+
+/** Research notes: real sources, outside the story. Spoilers stay closed until opened on purpose. */
+export function Notes({ api }: { api: Api }) {
+  const [notes, setNotes] = useState<MemoryEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.notes().then((r) => live && setNotes(r.notes), (e: unknown) => live && setError(failWords(e, "The notes could not be read.")));
+    return () => {
+      live = false;
+    };
+  }, [api]);
+  if (error) return <p className="error" role="alert">{error}</p>;
+  if (!notes) return <p className="quiet">Opening the notes…</p>;
+  if (notes.length === 0) {
+    return <p className="quiet">No notes yet. Use “Look it up” beside Ask to search real sources; the referee's own look-ups are filed here too.</p>;
+  }
+  const sorted = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  async function open(id: string) {
+    const { note } = await api.openNote(id);
+    setNotes((ns) => (ns ? ns.map((n) => (n.id === id ? note : n)) : ns));
+  }
+  return (
+    <>
+      <p className="quiet">Looked up in real sources, outside the story. Charles does not know these things; the referee may use them.</p>
+      <ul className="notes">
+        {sorted.map((n) => {
+          const closed = n.spoiler && n.text.trim() === "";
+          return (
+            <li key={n.id} className={`note${n.spoiler ? " is-spoiler" : ""}`}>
+              <h4 className="note-title">{n.title}</h4>
+              <p className="quiet">Filed {filedWords(n.createdAt)}{n.spoiler && !closed ? ". Opened: it tells what really happened next." : ""}</p>
+              {closed ? <SpoilerGate onOpen={() => open(n.id)} /> : (
+                <>
+                  <Markdown text={n.text} />
+                  <SourceList sources={n.sources ?? []} />
+                </>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </>
+  );
+}
+
+const CHRONICLE_GROUPS: Array<{ kind: MemoryEntry["kind"]; title: string; note: string }> = [
+  { kind: "chapter", title: "Chapters", note: "Older turns, folded together." },
+  { kind: "turn", title: "Turns", note: "One entry for each order and what he saw come of it." },
+  { kind: "story", title: "The story before the desk", note: "Brought in from the earlier telling." },
+];
+
+/** The player's own record, searchable: chapters first, then turns and the imported story. */
+export function Chronicle({ api }: { api: Api }) {
+  const [q, setQ] = useState("");
+  const [asked, setAsked] = useState("");
+  const [entries, setEntries] = useState<MemoryEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setAsked(q.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [q]);
+  useEffect(() => {
+    let live = true;
+    setError(null);
+    api.chronicle(asked).then((r) => live && setEntries(r.entries), (e: unknown) => live && setError(failWords(e, "The chronicle could not be read.")));
+    return () => {
+      live = false;
+    };
+  }, [api, asked]);
+  const byDate = (a: MemoryEntry, b: MemoryEntry) => (a.gameDate ?? "").localeCompare(b.gameDate ?? "") || (a.turnSeq ?? 0) - (b.turnSeq ?? 0);
+  return (
+    <>
+      <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); setAsked(q.trim()); }}>
+        <label htmlFor="chronicle-q">Search the chronicle</label>
+        <input id="chronicle-q" type="text" value={q} placeholder="A name, a place, a unit" autoComplete="off" onChange={(e) => setQ(e.target.value)} />
+      </form>
+      {error && <p className="error" role="alert">{error}</p>}
+      {!entries && !error && <p className="quiet">Opening the chronicle…</p>}
+      {entries && entries.length === 0 && <p className="quiet">{asked ? `Nothing in the chronicle mentions “${asked}”.` : "Nothing is written yet. Each finished turn adds an entry."}</p>}
+      {entries && CHRONICLE_GROUPS.map((g) => {
+        // A search comes back best match first; otherwise read in the order things happened.
+        const items = entries.filter((e) => e.kind === g.kind);
+        if (!asked) items.sort(byDate);
+        if (items.length === 0) return null;
+        return (
+          <section key={g.kind} className={`chron-group chron-${g.kind}`}>
+            <h3>{g.title} <span className="count">{items.length}</span></h3>
+            <p className="quiet">{g.note}</p>
+            <ul className="chronicle">
+              {items.map((e) => (
+                <li key={e.id}>
+                  <details open={g.kind === "chapter" || (asked !== "" && items.length <= 3)}>
+                    <summary>
+                      <span className="j-when">{e.gameDate ? gameTimeWords(e.gameDate).replace(",", ` ${e.gameDate.slice(0, 4)},`) : "Undated"}{e.foldedInto ? " · now part of a chapter" : ""}</span>
+                      <span className="j-head">{e.title}</span>
+                    </summary>
+                    <Markdown text={e.text} />
+                  </details>
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </>
   );
 }

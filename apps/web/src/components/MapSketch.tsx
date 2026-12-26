@@ -1,11 +1,12 @@
 /** The sketch map: hand-drawn SVG from the player's view. North is up. Not to scale. */
-import { useId, useMemo, useState, type KeyboardEvent } from "react";
+import { useId, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import type { MapMarker, PlayerView, Place, Route } from "@desk/contracts";
 import { MARKER_KIND_WORDS, crossingWords, markerWords } from "../words.ts";
-import { buildLayout, crossingPoint, shortName, type Label } from "../mapLayout.ts";
+import { buildLayout, crossingPoint, shortName, type GroundLabel, type Label } from "../mapLayout.ts";
+import { RELIEF_WORDS, TERRAIN_WORDS, type TerrainKind } from "../terrain.ts";
 
 type Pt = [number, number];
-type Selected = { type: "marker"; id: string } | { type: "group"; id: string } | { type: "route"; id: string } | { type: "place"; id: string } | null;
+type Selected = { type: "marker"; id: string } | { type: "group"; id: string } | { type: "route"; id: string } | { type: "place"; id: string } | { type: "terrain"; id: string } | null;
 
 function smoothPath(points: Pt[]): string {
   if (points.length < 2) return "";
@@ -46,8 +47,29 @@ function LabelText({ label, className }: { label: Label; className: string }) {
   );
 }
 
+function GroundText({ label, className }: { label: GroundLabel; className: string }) {
+  return (
+    <text className={className} x={label.x} y={label.y + label.size * 0.34} textAnchor="middle"
+          transform={label.angle ? `rotate(${label.angle.toFixed(1)} ${label.x.toFixed(2)} ${label.y.toFixed(2)})` : undefined}
+          style={{ fontSize: `${label.size}px`, letterSpacing: `${label.spacing}px` }}>{label.text}</text>
+  );
+}
+
+/** Small drawings for the key to the ground, in the same hand as the map. */
+const GROUND_KEY: Record<Exclude<TerrainKind, "plain">, { words: string; draw: ReactNode }> = {
+  high_ground: { words: "High ground", draw: <><path className="t-fill k-relief" d="M -7 3 Q -6 -3.5 0 -3.5 Q 6 -3.5 7 3 Z" /><path className="t-marks k-relief" d="M -6.6 2 l 1.2 -1.4 M -5.4 -0.6 l 1.5 -0.9 M -3.4 -2.6 l 1.2 0.9 M -1 -3.4 l 0.4 1.5 M 1.4 -3.4 l -0.3 1.5 M 3.6 -2.5 l -1.1 1 M 5.4 -0.5 l -1.5 -0.7 M 6.6 2 l -1.3 -1.3" /></> },
+  hills: { words: "Hills", draw: <path className="t-marks k-relief" d="M -7 2.5 q 1.4 -4 3.4 -4 q 2 0 3.4 4 M -0.4 2.5 q 1.4 -5 3.6 -5 q 2 0 3.6 5 M 3.9 -1.6 l 0.5 2 M 4.9 -0.6 l 0.4 1.6" /> },
+  ridge: { words: "Ridge", draw: <><path className="t-crest k-relief" d="M -7 0.4 Q 0 -1.2 7 0.2" /><path className="t-marks k-relief" d="M -5.6 -0.4 l -0.3 -1.5 M -3.2 -0.8 l -0.2 -2 M -0.6 -1 l 0 -2.2 M 2 -0.9 l 0.2 -2 M 4.6 -0.5 l 0.3 -1.5 M -5.4 0.7 l -0.3 1.5 M -3 0.3 l -0.2 2 M -0.4 0.1 l 0 2.2 M 2.2 0.2 l 0.2 2 M 4.8 0.6 l 0.3 1.5" /></> },
+  valley: { words: "Valley floor", draw: <><path className="t-casing" d="M -7 0 H 7" style={{ strokeWidth: 5.2 }} /><path className="t-floor" d="M -7 0 H 7" style={{ strokeWidth: 4.6 }} /></> },
+  wood: { words: "Wood", draw: <><path className="t-fill k-wood" d="M -7 3 Q -7 -3.5 0 -3.5 Q 7 -3.5 7 3 Z" /><path className="t-marks k-wood" d="M -5.2 1.4 a 1.1 1.1 0 0 1 1.3 -1.3 a 1.2 1.2 0 0 1 1.9 -0.3 a 1.1 1.1 0 0 1 1.1 1.6 M -3 1.4 l 0 1.4 M 0.6 -0.4 a 1.1 1.1 0 0 1 1.3 -1.3 a 1.2 1.2 0 0 1 1.9 -0.3 a 1.1 1.1 0 0 1 1.1 1.6 M 2.8 -0.4 l 0 1.4" /></> },
+  marsh: { words: "Marsh", draw: <path className="t-marks k-marsh" d="M -6.5 0.4 h 5.4 M -5.2 0 l -0.7 -2.4 M -3.8 0 l 0 -3.2 M -2.4 0 l 0.7 -2.4 M 0.8 3.4 h 5.4 M 2.1 3 l -0.7 -2.4 M 3.5 3 l 0 -3.2 M 4.9 3 l 0.7 -2.4" /> },
+  stream: { words: "Stream", draw: <path className="t-stream" d="M -7 1.5 Q -3 -2.5 0 0 Q 3 2.5 7 -1.5" /> },
+};
+const GROUND_KEY_ORDER: Array<Exclude<TerrainKind, "plain">> = ["high_ground", "hills", "ridge", "valley", "wood", "marsh", "stream"];
+
 export function MapSketch({ view }: { view: PlayerView }) {
   const [sel, setSel] = useState<Selected>(null);
+  const [hoverGround, setHoverGround] = useState<string | null>(null);
   const [mode, setMode] = useState<"close" | "whole">("close");
   const clipId = useId();
   const places = useMemo(() => new Map(view.places.map((p) => [p.id, p])), [view.places]);
@@ -60,6 +82,10 @@ export function MapSketch({ view }: { view: PlayerView }) {
   const selGroup = sel?.type === "group" ? lay.items.find((it) => it.id === sel.id) : undefined;
   const selRoute = sel?.type === "route" ? view.routes.find((r) => r.id === sel.id) : undefined;
   const selPlace = sel?.type === "place" ? places.get(sel.id) : undefined;
+  // The ground speaks when clicked, or when the pointer rests on it and nothing else is chosen.
+  const groundId = sel?.type === "terrain" ? sel.id : sel ? null : hoverGround;
+  const selGround = groundId ? lay.terrain.find((s) => s.f.id === groundId)?.f : undefined;
+  const groundKinds = GROUND_KEY_ORDER.filter((k) => lay.terrain.some((s) => s.f.kind === k));
   const pick = (s: Selected) => (e: { stopPropagation(): void }) => {
     e.stopPropagation();
     setSel(s);
@@ -101,6 +127,30 @@ export function MapSketch({ view }: { view: PlayerView }) {
         </g>
 
         <g clipPath={`url(#${clipId})`}>
+          <g className="ground">
+            {lay.terrain.map((s) => {
+              const f = s.f;
+              const on = groundId === f.id;
+              const words = `${f.name ?? TERRAIN_WORDS[f.kind]}${f.note ? ". " + f.note : ""}`;
+              return (
+                <g key={f.id} className={`terrain t-${f.kind} relief-${f.relief ?? 1}${on ? " on" : ""}`}
+                   onClick={pick({ type: "terrain", id: f.id })}
+                   onMouseEnter={() => setHoverGround(f.id)} onMouseLeave={() => setHoverGround((h) => (h === f.id ? null : h))}>
+                  <title>{words}</title>
+                  {f.kind === "valley" && <path className="t-casing" d={s.path} style={{ strokeWidth: s.band + 0.5 }} />}
+                  {f.kind === "valley" && <path className="t-floor" d={s.path} style={{ strokeWidth: s.band }} />}
+                  {f.kind === "ridge" && <path className="t-band" d={s.path} style={{ strokeWidth: s.band }} />}
+                  {s.area && <path className={f.kind === "plain" ? "t-open" : "t-fill"} d={s.path} />}
+                  {s.marks2 && <path className="t-marks t-marks2" d={s.marks2} />}
+                  {s.marks && <path className="t-marks" d={s.marks} />}
+                  {f.kind === "ridge" && <path className="t-crest" d={s.path} />}
+                  {f.kind === "stream" && <path className="t-hitline" d={s.path} />}
+                  {f.kind === "stream" && <path className="t-stream" d={s.path} />}
+                </g>
+              );
+            })}
+          </g>
+
           {view.map.rivers.map((r) => (
             <g key={r.id} className="river">
               <path d={smoothPath(r.points.map(([x, y]) => project(x, y)))} />
@@ -121,6 +171,15 @@ export function MapSketch({ view }: { view: PlayerView }) {
               <title>{`${d.marker.label} could be anywhere inside this ring by now.`}</title>
             </circle>
           ))}
+        </g>
+
+        <g className="ground-names" aria-hidden="true">
+          {lay.bankLabels.map((b) => <GroundText key={b.text} label={b} className="bank-name" />)}
+          {lay.terrainLabels.map(({ id, label }) => {
+            const kind = lay.terrain.find((s) => s.f.id === id)?.f.kind ?? "plain";
+            if (label.hidden && groundId !== id) return null;
+            return <GroundText key={id} label={label} className={`t-name t-name-${kind}${groundId === id ? " on" : ""}`} />;
+          })}
         </g>
 
         {lay.riverLabels.map((r) => <g key={r.id} className="river"><LabelText label={r.text} className="river-name" /></g>)}
@@ -253,7 +312,18 @@ export function MapSketch({ view }: { view: PlayerView }) {
             {selPlace.invented && <div className="quiet">Made up for the campaign.</div>}
           </>
         )}
-        {!sel && <span className="quiet">Click a marker, a place or a river crossing to see what {who} knows of it.</span>}
+        {selGround && (
+          <>
+            <strong>{selGround.name ?? TERRAIN_WORDS[selGround.kind]}</strong>{" "}
+            <span className="tag">
+              {TERRAIN_WORDS[selGround.kind]}
+              {(selGround.kind === "high_ground" || selGround.kind === "hills" || selGround.kind === "ridge") ? `, ${RELIEF_WORDS[selGround.relief ?? 1]}` : ""}
+            </span>
+            {selGround.note ? <div className="cap">{selGround.note}{/[.!?]$/.test(selGround.note) ? "" : "."}</div> : <div className="quiet">Nothing particular is known of this ground.</div>}
+            {selGround.invented && <div className="quiet">Made up for the campaign.</div>}
+          </>
+        )}
+        {!sel && !selGround && <span className="quiet">Click a marker, a place, a crossing or the ground itself to see what {who} knows of it.</span>}
       </div>
 
       <ul className="map-legend" aria-label="Key">
@@ -266,6 +336,14 @@ export function MapSketch({ view }: { view: PlayerView }) {
         <li><svg viewBox="-3 -2 6 4"><rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="lg foe ghost" /></svg>Lost</li>
         <li><svg viewBox="-3 -2 6 4"><path d="M -1.7 -0.8 L 1.7 -0.8 M -1.7 0.8 L 1.7 0.8" className="lg cross" /></svg>Crossing</li>
       </ul>
+      {groundKinds.length > 0 && (
+        <ul className="map-legend ground-legend" aria-label="Key to the ground">
+          <li className="legend-head">The ground</li>
+          {groundKinds.map((k) => (
+            <li key={k}><svg viewBox="-8 -4.5 16 9" aria-hidden="true">{GROUND_KEY[k].draw}</svg>{GROUND_KEY[k].words}</li>
+          ))}
+        </ul>
+      )}
     </figure>
   );
 }

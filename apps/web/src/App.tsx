@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { PlayerDigest, PublicRolls, QAEntry, ServerEvent, SettingsPublic, StateResponse } from "@desk/contracts";
+import type { MemoryEntry, PlayerDigest, PublicRolls, QAEntry, ServerEvent, SettingsPublic, StateResponse } from "@desk/contracts";
 import type { Api } from "./api.ts";
 import { isMock } from "./api.ts";
 import { daylightWords } from "./words.ts";
@@ -9,10 +9,11 @@ import { SituationPanel } from "./components/Situation.tsx";
 import { AskThread, OrderBox, ReadBackCard } from "./components/OrderBox.tsx";
 import { Resolving, type ResolvingState } from "./components/Resolving.tsx";
 import { DigestLines, RollsTable, sealedWords } from "./components/Rolls.tsx";
-import { Drawer, Journal, Letters, People, Reports, type DrawerName } from "./components/Drawers.tsx";
+import { Chronicle, Drawer, Journal, Letters, Notes, People, Reports, type DrawerName } from "./components/Drawers.tsx";
+import { openNoteFor } from "./components/Research.tsx";
 import { SettingsPanel } from "./components/Settings.tsx";
 
-type Pending = "ask" | "draft" | "commit" | "cancel" | "retry" | null;
+type Pending = "ask" | "research" | "draft" | "commit" | "cancel" | "retry" | null;
 type LastResolution = { rolls: PublicRolls; digest: PlayerDigest };
 
 const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
@@ -47,6 +48,8 @@ export function App({ api }: { api: Api }) {
   const [resolving, setResolving] = useState<ResolvingState | null>(null);
   const [last, setLast] = useState<LastResolution | null>(null);
   const [drawer, setDrawer] = useState<DrawerName | null>(null);
+  const [looking, setLooking] = useState<string | null>(null);
+  const [filed, setFiled] = useState<Array<{ id: string; title: string; spoiler: boolean }>>([]);
   const orderRef = useRef<HTMLDivElement | null>(null);
 
   const adopt = useCallback((s: StateResponse) => {
@@ -82,6 +85,9 @@ export function App({ api }: { api: Api }) {
           setChanging(false);
           setPending(null);
           setActionError(null);
+          break;
+        case "note":
+          setFiled((f) => [...f.filter((n) => n.id !== e.id), { id: e.id, title: e.title, spoiler: e.spoiler }].slice(-3));
           break;
         case "error":
           setPending(null);
@@ -125,21 +131,28 @@ export function App({ api }: { api: Api }) {
 
   const addQa = (entry: QAEntry) => setState((s) => (s ? { ...s, turn: { ...s.turn, qa: [...s.turn.qa.filter((q) => q.id !== entry.id), entry] } } : s));
 
-  async function ask(question: string, mode: "auto" | "reveal") {
+  async function ask(question: string, mode: "auto" | "reveal" | "research") {
     const q = question.trim();
     if (!q) return;
-    setPending("ask");
+    setPending(mode === "research" ? "research" : "ask");
+    if (mode === "research") setLooking(q);
     setActionError(null);
     try {
       const { entry } = await api.ask(q, mode);
       addQa(entry);
-      if (mode === "auto") setText("");
+      if (mode !== "reveal") setText("");
     } catch (e) {
       setActionError(errText(e));
     } finally {
       setPending(null);
+      setLooking(null);
     }
   }
+  const openNote = (entry: QAEntry): Promise<MemoryEntry> => openNoteFor(api, entry);
+  const openDrawer = (d: DrawerName) => {
+    if (d === "notes") setFiled([]);
+    setDrawer(d);
+  };
 
   async function giveOrders() {
     const t = text.trim();
@@ -223,6 +236,8 @@ export function App({ api }: { api: Api }) {
           <button type="button" className="btn" onClick={() => setDrawer("letters")}>Letters{view.letters.length ? ` (${view.letters.length})` : ""}</button>
           <button type="button" className="btn" onClick={() => setDrawer("people")}>People</button>
           <button type="button" className="btn" onClick={() => setDrawer("journal")}>Journal</button>
+          <button type="button" className="btn" onClick={() => openDrawer("chronicle")}>Chronicle</button>
+          <button type="button" className="btn" onClick={() => openDrawer("notes")}>Notes{filed.length ? ` (${filed.length} new)` : ""}</button>
           <button type="button" className="btn" onClick={() => setDrawer("settings")}>Settings</button>
         </nav>
       </header>
@@ -236,6 +251,16 @@ export function App({ api }: { api: Api }) {
         </div>
 
         <div className="col-right">
+          {filed.length > 0 && (
+            <ul className="filed" aria-live="polite">
+              {filed.map((n) => (
+                <li key={n.id}>
+                  A note was filed: <button type="button" className="btn link" onClick={() => openDrawer("notes")}>{n.title}</button>
+                  {n.spoiler && <span className="quiet"> (kept closed: it tells what happened next)</span>}
+                </li>
+              ))}
+            </ul>
+          )}
           {resolving ? (
             <>
               <h2 className="headline">{turn.situation.headline}</h2>
@@ -261,7 +286,7 @@ export function App({ api }: { api: Api }) {
                 ) : (
                   <>
                     <OrderBox text={text} onText={setText} busy={busy} pending={pending} changing={changing}
-                              onAsk={() => void ask(text, "auto")} onOrder={() => void giveOrders()} />
+                              onAsk={() => void ask(text, "auto")} onLookUp={() => void ask(text, "research")} onOrder={() => void giveOrders()} />
                     {changing && draft && (
                       <p className="quiet">
                         The earlier read-back is set aside until he gives the order again.{" "}
@@ -272,7 +297,7 @@ export function App({ api }: { api: Api }) {
                   </>
                 )}
                 {actionError && <p className="error" role="alert">{actionError}</p>}
-                <AskThread entries={turn.qa} busy={busy} onReveal={(q) => void ask(q, "reveal")} />
+                <AskThread entries={turn.qa} busy={busy} onReveal={(q) => void ask(q, "reveal")} onOpenNote={openNote} looking={looking} />
               </div>
             </>
           )}
@@ -283,6 +308,8 @@ export function App({ api }: { api: Api }) {
       {drawer === "letters" && <Drawer title="Letters" onClose={() => setDrawer(null)}><Letters letters={view.letters} /></Drawer>}
       {drawer === "people" && <Drawer title="People" onClose={() => setDrawer(null)}><People people={view.people} /></Drawer>}
       {drawer === "journal" && <Drawer title="Journal" wide onClose={() => setDrawer(null)}><Journal api={api} /></Drawer>}
+      {drawer === "chronicle" && <Drawer title="Chronicle" wide onClose={() => setDrawer(null)}><Chronicle api={api} /></Drawer>}
+      {drawer === "notes" && <Drawer title="Notes" wide onClose={() => setDrawer(null)}><Notes api={api} /></Drawer>}
       {drawer === "settings" && (
         <Drawer title="Settings" wide onClose={() => setDrawer(null)}>
           <SettingsPanel api={api} initial={state.settings} onSaved={(s: SettingsPublic) => setState((st) => (st ? { ...st, settings: s } : st))} />

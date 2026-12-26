@@ -12,6 +12,11 @@ export type ProviderOptions = Record<string, Record<string, string | number | bo
 
 export type ResolvedModel = {
   model: LanguageModel;
+  /**
+   * The provider's own web search, where it has one that runs on its servers. Only the
+   * researcher is offered it. Typed loosely: it is passed straight through to the tool loop.
+   */
+  webSearch?: (maxUses: number) => unknown;
   /** Per-request settings for this provider and role. */
   providerOptions: ProviderOptions;
   /**
@@ -34,6 +39,9 @@ export const EFFORT: Record<RoleName | "connection", Effort> = {
   interpreter: "low",
   ask: "low",
   reveal: "low",
+  // Reading sources and weighing them is real work; folding a chapter is careful copying.
+  researcher: "medium",
+  chronicler: "low",
   connection: "low",
 };
 
@@ -49,8 +57,10 @@ export function resolveModel(ref: ModelRef, config: GameMasterConfig, role: Role
       // models reject all three. Thinking runs adaptively by default.
       const options: AnthropicLanguageModelOptions = { effort: EFFORT[role] };
       if (HAS_FALLBACK.test(ref.model)) options.fallbacks = "default";
+      const provider = createAnthropic({ apiKey });
       return {
-        model: createAnthropic({ apiKey })(ref.model),
+        model: provider(ref.model),
+        ...(role === "researcher" ? { webSearch: (maxUses: number) => anthropicWebSearch(provider, ref.model, maxUses) } : {}),
         providerOptions: { anthropic: options as ProviderOptions[string] },
         maxOutputTokens: role === "referee" ? 32_000 : role === "connection" ? 2_000 : 16_000,
       };
@@ -69,6 +79,23 @@ export function resolveModel(ref: ModelRef, config: GameMasterConfig, role: Role
     case "fake":
       throw new SetupError("The placeholder game master does not call a model.");
   }
+}
+
+/** Claude 4.6 and later take the current web search tool; older models keep the first version. */
+function takesCurrentWebSearch(model: string): boolean {
+  const m = /^claude-[a-z]+-(\d+)(?:-(\d+))?$/.exec(model);
+  if (!m) return false;
+  const major = Number(m[1]);
+  return major > 4 || (major === 4 && Number(m[2] ?? 0) >= 6);
+}
+
+/**
+ * Anthropic's server-side web search. Called directly (no code-execution filtering), so every
+ * result block comes back in the reply and the app can check cited addresses against it.
+ */
+function anthropicWebSearch(provider: ReturnType<typeof createAnthropic>, model: string, maxUses: number): unknown {
+  const args = { maxUses };
+  return takesCurrentWebSearch(model) ? provider.tools.webSearch_20260318({ ...args, allowedCallers: ["direct"] }) : provider.tools.webSearch_20250305(args);
 }
 
 function compatible(name: string, baseURL: string, apiKey: string | undefined, model: string, headers?: Record<string, string>): ResolvedModel {

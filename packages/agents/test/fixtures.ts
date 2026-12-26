@@ -1,5 +1,5 @@
 /** Hand-built fixtures. Deliberately independent of the engine and content packages. */
-import { PlayerView, Situation, World, type ConfirmedOrder, type PlayerDigest } from "@desk/contracts";
+import { MemoryEntry, PlayerView, Situation, World, type ConfirmedOrder, type PlayerDigest } from "@desk/contracts";
 
 export const HIDDEN_A = { intent: "ZEBRA-INTENT march on the wood at dusk", believes: "QUAGGA-BELIEF only guerrillas are in the wood", fact: "OKAPI-FACT the upper ford is mined", person: "TAPIR-NOTE secretly corresponds with the French", background: "NARWHAL-BACKGROUND Ney has orders to turn south" };
 export const HIDDEN_B = { intent: "walrus-intent stay in camp", believes: "ibex-belief a whole division is in the wood", fact: "lemur-fact the upper ford is clear", person: "heron-note loyal to a fault", background: "marmot-background Ney has no orders" };
@@ -89,3 +89,8 @@ export const digest: PlayerDigest = {
 };
 
 export const goodReadBack = { restated: "Take the patrol, then cross.", tasks: [{ who: "The horse", what: "Surround the patrol" }], characterLocation: "With the horse", assumptions: ["Taylor leads the riflemen."] };
+
+/** A memory entry with the dull fields filled in. */
+export const entry = (over: Partial<MemoryEntry> & Pick<MemoryEntry, "id" | "audience">): MemoryEntry =>
+  MemoryEntry.parse({ kind: "turn", gameDate: "1700-05-02T09:00", title: `Title of ${over.id}`, text: `Text of ${over.id}.`, createdAt: "2026-12-26T00:00:00Z", ...over });
+

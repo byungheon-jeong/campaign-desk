@@ -6,6 +6,7 @@ import { markerFault, stringsIn } from "./leak.ts";
 import { buildPlayerView } from "./view.ts";
 
 export const MAX_CHECKS = 5;
+export const MAX_RESEARCH_REQUESTS = 3;
 
 type Outcome = "pass" | "fail" | "skip";
 
@@ -79,6 +80,14 @@ export function validatePlan(world: World, planIn: RefereePlan, order?: Confirme
 
   const rawChecks = (planIn as { checks?: unknown } | null | undefined)?.checks;
   if (Array.isArray(rawChecks) && rawChecks.length > MAX_CHECKS) add(`too many checks: ${rawChecks.length}, and the limit is ${MAX_CHECKS}`);
+  // Research requests are never shown to the player, so they are not leak-checked; they must only be real questions.
+  const rawRequests = (planIn as { researchRequests?: unknown } | null | undefined)?.researchRequests;
+  if (Array.isArray(rawRequests)) {
+    if (rawRequests.length > MAX_RESEARCH_REQUESTS) add(`too many researchRequests: ${rawRequests.length}, and the limit is ${MAX_RESEARCH_REQUESTS}`);
+    rawRequests.forEach((r, i) => {
+      if (typeof r === "string" && r.trim() === "") add(`researchRequests[${i}] is empty: ask a plain question or leave it out`);
+    });
+  }
   const parsed = RefereePlan.safeParse(planIn);
   if (!parsed.success) {
     for (const i of parsed.error.issues) add(`plan is malformed at ${i.path.join(".") || "(top)"}: ${i.message}`);

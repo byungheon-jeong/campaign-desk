@@ -46,7 +46,7 @@ export function createFakeGameMaster(): GameMaster {
 
     async referee({ world }) {
       const here = world.player.placeId;
-      const other = world.units.find((u) => !u.playerCommand && u.side === "french") ?? world.units.find((u) => !u.playerCommand);
+      const other = world.units.find((u) => !u.playerCommand && u.side !== "allied" && u.side !== "neutral") ?? world.units.find((u) => !u.playerCommand);
       const seen = { confidence: "certain", basis: "saw", source: "own eyes", observedHoursAgo: 0, staleAfterHours: 12 } as const;
       return result(
         RefereePlan.parse({
@@ -135,6 +135,28 @@ export function createFakeGameMaster(): GameMaster {
         mode: "charles" as const,
         answer: `${TAG} answer. ${NO_MODEL} Your question was: "${q}". ${view.character.name} is at ${view.character.placeName}, and it is ${view.nowText}.`,
         suggestOutside: false,
+      });
+    },
+
+    async research({ question }) {
+      const q = question.trim().replace(/\s+/g, " ");
+      return result({
+        title: `${TAG} note: ${q.slice(0, 60) || "no question"}`,
+        answer: `${TAG} research. Nothing was looked up. ${NO_MODEL} Your question was: "${q}".`,
+        sources: [{ title: `${TAG} source (an example, not a real reference)`, url: "https://example.org/placeholder-source" }],
+        tags: [],
+        spoiler: false,
+      });
+    },
+
+    async summarise({ audience, entries }) {
+      const dates = entries.map((e) => e.gameDate).filter((d): d is string => !!d).sort();
+      const span = dates.length ? ` (${dates[0]} to ${dates[dates.length - 1]})` : "";
+      const words = entries.map((e) => e.title.trim()).join("; ").split(/\s+/).slice(0, 200).join(" ");
+      return result({
+        title: `${TAG} chapter: ${entries.length} ${entries.length === 1 ? "entry" : "entries"}${span}`,
+        text: `${TAG} chapter for the ${audience} record. ${NO_MODEL} It lists the titles of the entries it replaces and nothing more: ${words || "none"}.`,
+        tags: [...new Set(entries.flatMap((e) => e.tags.map((t) => t.toLowerCase())))].slice(0, 12),
       });
     },
 

@@ -3,7 +3,7 @@
  * Truth side of the barrier: nothing on the player's side may import this file.
  */
 import type { Roll, World } from "@desk/contracts";
-import { compositionText } from "../player/view-text.js";
+import { SIDE_WORD, compositionText } from "../player/view-text.js";
 
 function section(title: string, lines: string[]): string {
   return `## ${title}\n${lines.length ? lines.join("\n") : "(none)"}`;
@@ -19,12 +19,12 @@ export function worldText(world: World): string {
   const head = [
     `Campaign: ${world.campaignName}`,
     `Now: ${world.now}. Sunrise ${world.sunrise}, sunset ${world.sunset}.`,
-    `The player's character is the person [${world.player.personId}], at ${place(world.player.placeId)}${world.player.unitId ? `, with unit [${world.player.unitId}]` : ", with no unit"}.`,
+    `The player's character is ${personName.get(world.player.personId) ?? "the person"} [${world.player.personId}], at ${place(world.player.placeId)}${world.player.unitId ? `, with unit [${world.player.unitId}]` : ", with no unit"}.`,
   ];
 
   const places = world.places.map((p) => {
     const bank = p.bank && p.bank !== "none" ? `, ${p.bank} bank` : "";
-    const hidden = p.knownToPlayer === false ? " NOT KNOWN TO CHARLES." : "";
+    const hidden = p.knownToPlayer === false ? " NOT KNOWN TO THE CHARACTER." : "";
     return `- [${p.id}] ${p.name} (${p.kind}${bank}; sketch ${Math.round(p.x)},${Math.round(p.y)})${p.note ? `: ${p.note}` : ""}${hidden}`;
   });
 
@@ -35,16 +35,16 @@ export function worldText(world: World): string {
       : "";
     const k = r.knownCrossing;
     const believed = k
-      ? ` CHARLES STILL BELIEVES this crossing is: foot ${k.foot ? "yes" : "no"}, horse ${k.horse ? "yes" : "no"}, guns ${k.guns ? "yes" : "no"}. He has not observed the change.`
+      ? ` THE CHARACTER STILL BELIEVES this crossing is: foot ${k.foot ? "yes" : "no"}, horse ${k.horse ? "yes" : "no"}, guns ${k.guns ? "yes" : "no"}. He has not observed the change.`
       : "";
-    const hidden = r.knownToPlayer === false ? " NOT KNOWN TO CHARLES." : "";
+    const hidden = r.knownToPlayer === false ? " NOT KNOWN TO THE CHARACTER." : "";
     return `- [${r.id}] ${place(r.from)} to ${place(r.to)}: ${r.miles} miles, ${r.kind.replace("_", " ")}${crossing}.${believed}${hidden}`;
   });
 
   const units = world.units.map((u) => {
     const men = u.composition.reduce((n, c) => n + c.men, 0);
     const lines = [
-      `- [${u.id}] ${u.name} (${u.side}${u.playerCommand ? ", UNDER CHARLES'S COMMAND" : ""}${u.commanderId ? `; commander ${personName.get(u.commanderId) ?? "?"} [${u.commanderId}]` : ""}): ${compositionText(u.composition)}; ${men} men in all. At ${place(u.placeId)}${u.positionNote ? `, ${u.positionNote}` : ""}. ${u.posture}, ${FATIGUE[u.fatigue ?? 0] ?? u.fatigue}, ammunition ${Math.round(u.ammoPct ?? 100)}%, food ${u.foodDays ?? 3} days.`,
+      `- [${u.id}] ${u.name} (${SIDE_WORD[u.side]}${u.playerCommand ? ", UNDER THE CHARACTER'S COMMAND" : ""}${u.commanderId ? `; commander ${personName.get(u.commanderId) ?? "?"} [${u.commanderId}]` : ""}): ${compositionText(u.composition)}; ${men} men in all. At ${place(u.placeId)}${u.positionNote ? `, ${u.positionNote}` : ""}. ${u.posture}, ${FATIGUE[u.fatigue ?? 0] ?? u.fatigue}, ammunition ${Math.round(u.ammoPct ?? 100)}%, food ${u.foodDays ?? 3} days.`,
     ];
     if (u.intent) lines.push(`  Intends: ${u.intent}`);
     if (u.believes?.length) lines.push(`  Believes: ${u.believes.join(" | ")}`);
@@ -52,12 +52,12 @@ export function worldText(world: World): string {
   });
 
   const people = world.people.map((p) => {
-    const hidden = p.knownToPlayer === false ? " NOT KNOWN TO CHARLES." : "";
-    return `- [${p.id}] ${p.name}, ${p.role} (${p.side}). At ${place(p.placeId)}${p.unitId ? `, with [${p.unitId}]` : ""}. ${p.status ?? "well"}.${p.note ? ` ${p.note}` : ""}${p.hiddenNote ? ` HIDDEN: ${p.hiddenNote}` : ""}${hidden}`;
+    const hidden = p.knownToPlayer === false ? " NOT KNOWN TO THE CHARACTER." : "";
+    return `- [${p.id}] ${p.name}, ${p.role} (${SIDE_WORD[p.side]}). At ${place(p.placeId)}${p.unitId ? `, with [${p.unitId}]` : ""}. ${p.status ?? "well"}.${p.note ? ` ${p.note}` : ""}${p.hiddenNote ? ` HIDDEN: ${p.hiddenNote}` : ""}${hidden}`;
   });
 
   const facts = world.facts.map((f) => {
-    const state = f.status === "unset" ? "UNSET, must be fixed before it can affect a result" : f.learnedAt ? `fixed; Charles learned it ${f.learnedAt}` : "fixed; hidden from Charles";
+    const state = f.status === "unset" ? "UNSET, must be fixed before it can affect a result" : f.learnedAt ? `fixed; the character learned it ${f.learnedAt}` : "fixed; hidden from the character";
     return `- [${f.id}] (${state}) ${f.statement}`;
   });
 
@@ -79,16 +79,16 @@ export function worldText(world: World): string {
   return [
     "# The true state of the campaign",
     head.join("\n"),
-    section("Background (known to the player)", [world.background.trim()]),
-    section("Hidden background (referee only)", world.hiddenBackground?.trim() ? [world.hiddenBackground.trim()] : []),
+    section("The campaign's own brief (known to the player: the setting, who the character is, the story so far)", [world.background.trim()]),
+    section("The campaign's own brief, hidden part (never shown to the player)", world.hiddenBackground?.trim() ? [world.hiddenBackground.trim()] : []),
     section("Places (sketch positions are 0 to 100, north at the top, not to scale)", places),
     section("Routes", routes),
     section("Units, where they truly are", units),
     section("People", people),
     section("Hidden facts", facts),
-    section("Wellington's intent for Charles", intent),
-    section("Charles's standing orders", (world.standingOrders ?? []).map((s) => `- ${s}`)),
-    section("What Charles currently believes (this is all he knows of the above)", beliefs),
+    section("His commander's intent for the character", intent),
+    section("The character's standing orders", (world.standingOrders ?? []).map((s) => `- ${s}`)),
+    section("What the character currently believes (this is all he knows of the above)", beliefs),
     section("Letters", letters),
   ].join("\n\n");
 }

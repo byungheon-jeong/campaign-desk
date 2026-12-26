@@ -9,6 +9,7 @@ export { validatePlan } from "./validate.ts";
 export { resolveTurn, oddsFor, publicRolls } from "./resolve.ts";
 export { leakCheck } from "./leak.ts";
 export { addMinutes, formatGameTime } from "./time.ts";
+export { chronicleEntries, memoryTerms, settingLine } from "./memory.ts";
 
 const NEXT: Record<TurnState, TurnState[]> = {
   situation: ["drafted"],

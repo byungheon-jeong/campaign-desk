@@ -6,8 +6,8 @@
 import Database from "better-sqlite3";
 import { existsSync, mkdirSync, readdirSync, unlinkSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { Settings, Turn, World } from "@desk/contracts";
-import type { ModelRef, RoleName, Situation, Store, Usage } from "@desk/contracts";
+import { MemoryAudience, MemoryEntry, MemoryKind, RoleName, Settings, Turn, World } from "@desk/contracts";
+import type { MemoryPack, ModelRef, Store, Usage } from "@desk/contracts";
 
 export const BACKUPS_KEPT = 30;
 
@@ -65,6 +65,99 @@ CREATE INDEX IF NOT EXISTS usage_month ON usage (month);
 CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL, updated_at TEXT NOT NULL);
 `;
 
+/**
+ * Changes to the file's layout after the first version, in order. Each runs once, in one
+ * transaction, and the number of the last one applied is kept in `meta` under "schema_version".
+ * A file made before a migration existed gains it the next time it is opened. Only ever add to
+ * the end of this list.
+ */
+const MIGRATIONS: Array<{ id: number; sql: string }> = [
+  {
+    id: 1,
+    sql: `
+CREATE TABLE IF NOT EXISTS memory (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT,
+  id TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('turn','chapter','story','research')),
+  audience TEXT NOT NULL CHECK (audience IN ('player','hidden','outside')),
+  game_date TEXT,
+  title TEXT NOT NULL,
+  text TEXT NOT NULL,
+  tags TEXT NOT NULL,
+  sources TEXT NOT NULL,
+  spoiler INTEGER NOT NULL DEFAULT 0,
+  turn_seq INTEGER,
+  folded_into TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memory_audience ON memory (audience, kind);
+CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(title, text, tags, tokenize = 'unicode61 remove_diacritics 2');
+`,
+  },
+];
+
+export const SEARCH_DEFAULT_LIMIT = 20;
+export const SEARCH_MAX_LIMIT = 200;
+const SEARCH_MAX_TERMS = 48;
+
+/**
+ * Turns anything a user or a model typed into a safe full-text query: the words alone, each in
+ * double quotes, joined by OR. Quotes, brackets, column filters, NEAR, AND, NOT, "-" and "*" all
+ * lose their meaning, because only letters and digits survive and every word is a quoted string.
+ * Returns undefined when no word is left.
+ */
+export function ftsQuery(raw: string): string | undefined {
+  const words: string[] = [];
+  for (const m of String(raw).toLowerCase().matchAll(/[\p{L}\p{N}]+/gu)) {
+    if (!words.includes(m[0])) words.push(m[0]);
+    if (words.length >= SEARCH_MAX_TERMS) break;
+  }
+  return words.length ? words.map((w) => `"${w}"`).join(" OR ") : undefined;
+}
+
+type MemoryRow = {
+  seq: number; id: string; kind: string; audience: string; game_date: string | null; title: string; text: string;
+  tags: string; sources: string; spoiler: number; turn_seq: number | null; folded_into: string | null; created_at: string;
+};
+
+const entryOf = (r: MemoryRow): MemoryEntry =>
+  MemoryEntry.parse({
+    id: r.id,
+    kind: r.kind,
+    audience: r.audience,
+    ...(r.game_date !== null ? { gameDate: r.game_date } : {}),
+    title: r.title,
+    text: r.text,
+    tags: JSON.parse(r.tags),
+    sources: JSON.parse(r.sources),
+    spoiler: r.spoiler === 1,
+    ...(r.turn_seq !== null ? { turnSeq: r.turn_seq } : {}),
+    ...(r.folded_into !== null ? { foldedInto: r.folded_into } : {}),
+    createdAt: r.created_at,
+  });
+
+type MemoryFilter = { audiences: MemoryAudience[]; kinds?: MemoryKind[] | undefined; includeSpoilers?: boolean | undefined; includeFolded?: boolean | undefined };
+
+/**
+ * The WHERE clause shared by search and list. The audience test is always present and is built
+ * only from values the schema accepts, bound as parameters; with no audience nothing is asked.
+ */
+function memoryWhere(f: MemoryFilter): { sql: string; params: string[]; audiences: Set<string> } | undefined {
+  const audiences = [...new Set((f.audiences ?? []).map((a) => MemoryAudience.parse(a)))];
+  if (audiences.length === 0) return undefined;
+  const parts = [`m.audience IN (${audiences.map(() => "?").join(", ")})`];
+  const params: string[] = [...audiences];
+  if (f.kinds !== undefined) {
+    const kinds = [...new Set(f.kinds.map((k) => MemoryKind.parse(k)))];
+    if (kinds.length === 0) return undefined;
+    parts.push(`m.kind IN (${kinds.map(() => "?").join(", ")})`);
+    params.push(...kinds);
+  }
+  if (f.includeSpoilers !== true) parts.push("m.spoiler = 0");
+  if (f.includeFolded !== true) parts.push("m.folded_into IS NULL");
+  return { sql: parts.join(" AND "), params, audiences: new Set(audiences) };
+}
+
 export function openStore(filePath: string, options: StoreOptions = {}): DeskStore {
   const file = resolve(filePath);
   mkdirSync(dirname(file), { recursive: true });
@@ -78,6 +171,19 @@ export function openStore(filePath: string, options: StoreOptions = {}): DeskSto
   db.pragma("synchronous = FULL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+  db.transaction(() => {
+    const row = db.prepare("SELECT value FROM meta WHERE key = 'schema_version'").get() as { value: string } | undefined;
+    let at = row ? Number(row.value) : 0;
+    if (!Number.isInteger(at) || at < 0) throw new Error(`The campaign file's schema_version is "${row?.value}": the file is damaged.`);
+    const newest = MIGRATIONS.at(-1)!.id;
+    if (at > newest) throw new Error(`The campaign file was written by a newer version of the app (layout ${at}; this version knows ${newest}).`);
+    for (const m of MIGRATIONS) {
+      if (m.id <= at) continue;
+      db.exec(m.sql);
+      at = m.id;
+      db.prepare("INSERT INTO meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(String(at));
+    }
+  }).immediate();
 
   let closed = false;
   let backupCount = 0;
@@ -98,6 +204,12 @@ export function openStore(filePath: string, options: StoreOptions = {}): DeskSto
     saveSettings: db.prepare("INSERT INTO settings (id, json, updated_at) VALUES (1, ?, ?) ON CONFLICT(id) DO UPDATE SET json = excluded.json, updated_at = excluded.updated_at"),
     insertUsage: db.prepare("INSERT INTO usage (at, month, turn_seq, role, provider, model, input_tokens, output_tokens, cached_input_tokens, cost_usd) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
     spent: db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM usage WHERE month = ?"),
+    memoryById: db.prepare("SELECT * FROM memory WHERE id = ?"),
+    insertMemory: db.prepare("INSERT INTO memory (id, kind, audience, game_date, title, text, tags, sources, spoiler, turn_seq, folded_into, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"),
+    updateMemory: db.prepare("UPDATE memory SET kind = ?, audience = ?, game_date = ?, title = ?, text = ?, tags = ?, sources = ?, spoiler = ?, turn_seq = ?, folded_into = ?, created_at = ? WHERE seq = ?"),
+    insertFts: db.prepare("INSERT INTO memory_fts (rowid, title, text, tags) VALUES (?, ?, ?, ?)"),
+    deleteFts: db.prepare("DELETE FROM memory_fts WHERE rowid = ?"),
+    foldOne: db.prepare("UPDATE memory SET folded_into = ? WHERE id = ?"),
   };
 
   const initialised = () => q.meta.get("initialised") !== undefined;
@@ -118,6 +230,25 @@ export function openStore(filePath: string, options: StoreOptions = {}): DeskSto
     const res = q.updateTurn.run(t.state, JSON.stringify(t), stamp(), t.seq, t.id);
     if (res.changes !== 1) throw new Error(`No stored turn with seq ${t.seq} and id "${t.id}".`);
     return t;
+  };
+
+  /** Adds the entry, or replaces the one with the same id in place (it keeps its position on the shelf). */
+  const putMemory = (entryIn: MemoryEntry) => {
+    const e = MemoryEntry.parse(entryIn);
+    const tags = JSON.stringify(e.tags);
+    const sources = JSON.stringify(e.sources);
+    const old = q.memoryById.get(e.id) as MemoryRow | undefined;
+    let seq: number;
+    if (old) {
+      // Filing the same turn again must not undo a fold: a stored fold stands unless the entry names one.
+      const folded = e.foldedInto ?? old.folded_into;
+      q.updateMemory.run(e.kind, e.audience, e.gameDate ?? null, e.title, e.text, tags, sources, e.spoiler ? 1 : 0, e.turnSeq ?? null, folded, e.createdAt, old.seq);
+      q.deleteFts.run(old.seq);
+      seq = old.seq;
+    } else {
+      seq = Number(q.insertMemory.run(e.id, e.kind, e.audience, e.gameDate ?? null, e.title, e.text, tags, sources, e.spoiler ? 1 : 0, e.turnSeq ?? null, e.foldedInto ?? null, e.createdAt).lastInsertRowid);
+    }
+    q.insertFts.run(seq, e.title, e.text, e.tags.join(" "));
   };
 
   const store: DeskStore = {
@@ -183,6 +314,8 @@ export function openStore(filePath: string, options: StoreOptions = {}): DeskSto
 
     settings() {
       const row = q.settings.get() as { json: string } | undefined;
+      // `roles` is a partial record: a file saved before the researcher and chronicler existed still reads,
+      // and roles left out stay out (the agents package applies the fall-backs).
       return row ? Settings.parse(JSON.parse(row.json)) : undefined;
     },
 
@@ -192,6 +325,7 @@ export function openStore(filePath: string, options: StoreOptions = {}): DeskSto
 
     recordUsage({ role, model, usage, turnSeq }: { role: RoleName; model: ModelRef; usage: Usage; turnSeq: number }) {
       const at = now();
+      RoleName.parse(role);
       q.insertUsage.run(at.toISOString(), monthOf(at), turnSeq, role, model.provider, model.model, usage.inputTokens ?? 0, usage.outputTokens ?? 0, usage.cachedInputTokens ?? 0, usage.costUsd ?? null);
     },
 
@@ -229,6 +363,55 @@ export function openStore(filePath: string, options: StoreOptions = {}): DeskSto
       return dest;
     },
 
+    addMemory(entry) {
+      db.transaction(() => putMemory(entry)).immediate();
+    },
+
+    /**
+     * Full-text search over title, text and tags, best first (title counts most, then tags).
+     * The query is reduced to plain words joined by OR, so nothing typed into it can widen the
+     * search: the audience test is a separate clause that is always applied, and the rows are
+     * checked once more before they are returned.
+     */
+    searchMemory({ query, audiences, kinds, limit, includeSpoilers, includeFolded }) {
+      const where = memoryWhere({ audiences, kinds, includeSpoilers, includeFolded });
+      const match = ftsQuery(query);
+      if (!where || match === undefined) return [];
+      const n = Math.max(1, Math.min(SEARCH_MAX_LIMIT, Math.floor(limit ?? SEARCH_DEFAULT_LIMIT) || SEARCH_DEFAULT_LIMIT));
+      const rows = db
+        .prepare(`SELECT m.* FROM memory_fts JOIN memory m ON m.seq = memory_fts.rowid WHERE memory_fts MATCH ? AND ${where.sql} ORDER BY bm25(memory_fts, 4.0, 1.0, 2.0), m.seq DESC LIMIT ?`)
+        .all(match, ...where.params, n) as MemoryRow[];
+      return rows.filter((r) => where.audiences.has(r.audience)).map(entryOf);
+    },
+
+    /** In the order filed: newest last. */
+    listMemory({ audiences, kinds, includeSpoilers, includeFolded }) {
+      const where = memoryWhere({ audiences, kinds, includeSpoilers, includeFolded });
+      if (!where) return [];
+      const rows = db.prepare(`SELECT m.* FROM memory m WHERE ${where.sql} ORDER BY m.seq ASC`).all(...where.params) as MemoryRow[];
+      return rows.filter((r) => where.audiences.has(r.audience)).map(entryOf);
+    },
+
+    /** A chapter folds entries of its own audience only, and an entry is folded once. All or nothing. */
+    foldMemory({ chapter, entryIds }) {
+      db.transaction(() => {
+        const c = MemoryEntry.parse(chapter);
+        if (c.kind !== "chapter") throw new Error(`Only a chapter can fold other entries; "${c.id}" is of kind "${c.kind}".`);
+        if (c.foldedInto !== undefined) throw new Error(`The chapter "${c.id}" is itself marked as folded.`);
+        const ids = [...new Set(entryIds)];
+        if (ids.length === 0) throw new Error("A chapter must fold at least one entry.");
+        if (q.memoryById.get(c.id)) throw new Error(`An entry with id "${c.id}" already exists.`);
+        for (const id of ids) {
+          const row = q.memoryById.get(id) as MemoryRow | undefined;
+          if (!row) throw new Error(`No memory entry with id "${id}". Nothing was folded.`);
+          if (row.audience !== c.audience) throw new Error(`Entry "${id}" is for the "${row.audience}" audience and cannot be folded into a "${c.audience}" chapter. Nothing was folded.`);
+          if (row.folded_into !== null) throw new Error(`Entry "${id}" is already folded into "${row.folded_into}". Nothing was folded.`);
+        }
+        putMemory(c);
+        for (const id of ids) q.foldOne.run(c.id, id);
+      }).immediate();
+    },
+
     async backupsSettled() {
       while (pending.size) await Promise.all([...pending]);
     },
@@ -256,4 +439,74 @@ function prune(dir: string) {
       /* another process may have removed it */
     }
   }
+}
+
+const sizeOf = (e: MemoryEntry) => e.title.length + e.text.length;
+
+export const PACK_RECENT_TURNS = 4;
+export const PACK_RELEVANT_LIMIT = 8;
+export const PACK_MAX_CHARS = 24000;
+
+/**
+ * What one role is handed from the shelf for one call. Every entry comes from a store query for
+ * exactly the audiences given, so the pack never holds any other audience.
+ *   chapters: every unfolded chapter, oldest first.
+ *   recent:   the unfolded entries of the last `recentTurns` turns (default 4), oldest first. With
+ *             more than one audience a turn has one entry for each, and all of them are kept.
+ *   relevant: older turns (folded ones too), story and research found by `terms`, best first,
+ *             leaving out anything already in `recent`; at most `relevantLimit` (default 8).
+ * Spoilers are left out unless `includeSpoilers`.
+ * If titles and text together exceed `maxChars` (default 24000), relevant entries are dropped from
+ * the end, and then the oldest chapters are cut down to their titles, until it fits or nothing more can go.
+ */
+export function buildMemoryPack(
+  store: Store,
+  args: { audiences: MemoryAudience[]; terms: string[]; includeSpoilers?: boolean; recentTurns?: number; relevantLimit?: number; maxChars?: number },
+): MemoryPack {
+  const audiences = [...new Set(args.audiences)];
+  const includeSpoilers = args.includeSpoilers === true;
+  const recentTurns = Math.max(0, Math.floor(args.recentTurns ?? PACK_RECENT_TURNS));
+  const relevantLimit = Math.max(0, Math.floor(args.relevantLimit ?? PACK_RELEVANT_LIMIT));
+  const maxChars = Math.max(0, args.maxChars ?? PACK_MAX_CHARS);
+  const allowed = (e: MemoryEntry) => audiences.includes(e.audience) && (includeSpoilers || !e.spoiler);
+
+  const chapters = store.listMemory({ audiences, kinds: ["chapter"], includeSpoilers }).filter(allowed);
+
+  const turns = store.listMemory({ audiences, kinds: ["turn"], includeSpoilers }).filter(allowed);
+  const keyOf = (e: MemoryEntry) => (e.turnSeq !== undefined ? `seq:${e.turnSeq}` : `id:${e.id}`);
+  const lastKeys: string[] = [];
+  for (let i = turns.length - 1; i >= 0 && lastKeys.length < recentTurns; i--) {
+    const k = keyOf(turns[i]!);
+    if (!lastKeys.includes(k)) lastKeys.push(k);
+  }
+  const recent = turns.filter((e) => lastKeys.includes(keyOf(e)));
+
+  const taken = new Set([...chapters, ...recent].map((e) => e.id));
+  let relevant: MemoryEntry[] = [];
+  const query = args.terms.join(" ");
+  if (relevantLimit > 0 && query.trim() !== "") {
+    relevant = store
+      .searchMemory({ query, audiences, kinds: ["turn", "story", "research"], includeSpoilers, includeFolded: true, limit: Math.min(SEARCH_MAX_LIMIT, relevantLimit + taken.size) })
+      .filter((e) => allowed(e) && !taken.has(e.id))
+      .slice(0, relevantLimit);
+  }
+
+  const total = () => [...chapters, ...recent, ...relevant].reduce((n, e) => n + sizeOf(e), 0);
+  while (total() > maxChars && relevant.length) relevant.pop();
+  for (let i = 0; i < chapters.length && total() > maxChars; i++) chapters[i] = { ...chapters[i]!, text: "" };
+
+  return { chapters, recent, relevant };
+}
+
+export const FOLD_KEEP_RECENT = 6;
+export const FOLD_BATCH = 8;
+
+/**
+ * The oldest `batch` unfolded turn entries of one audience, once more than `keepRecent + batch`
+ * of them exist; otherwise none. Hand them to the chronicler, then call `foldMemory`.
+ */
+export function foldCandidates(store: Store, audience: MemoryAudience, keepRecent = FOLD_KEEP_RECENT, batch = FOLD_BATCH): MemoryEntry[] {
+  const turns = store.listMemory({ audiences: [audience], kinds: ["turn"], includeSpoilers: true }).filter((e) => e.audience === audience && e.foldedInto === undefined);
+  if (batch < 1 || turns.length <= keepRecent + batch) return [];
+  return turns.slice(0, batch);
 }

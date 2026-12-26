@@ -3,13 +3,16 @@ import type { ModelRef, ProviderId, RoleName, Settings, SettingsPublic } from "@
 import type { Api } from "../api.ts";
 import { money } from "../words.ts";
 
-const ROLES: Array<{ id: RoleName; title: string; note: string }> = [
+const ROLES: Array<{ id: RoleName; title: string; note: string; sameAs?: RoleName }> = [
   { id: "interpreter", title: "Reads back orders", note: "Sees only what Charles knows." },
   { id: "referee", title: "Referee", note: "Sees the hidden truth. Sets the odds; the dice are thrown by the desk." },
   { id: "narrator", title: "Writes the scene", note: "Sees only what Charles knows." },
   { id: "ask", title: "Answers questions", note: "Sees only what Charles knows." },
   { id: "reveal", title: "Reveals hidden truth", note: "Used only when you step outside the story and confirm." },
+  { id: "researcher", title: "Looks things up", note: "Searches real sources. Never sees the hidden truth.", sameAs: "ask" },
+  { id: "chronicler", title: "Keeps the chronicle", note: "Folds older turns into chapters. Sees only the entries it is folding.", sameAs: "narrator" },
 ];
+const FALLBACK: ModelRef = { provider: "fake", model: "fake" };
 const PROVIDERS: Array<{ id: ProviderId; title: string }> = [
   { id: "anthropic", title: "Anthropic" },
   { id: "openrouter", title: "OpenRouter" },
@@ -62,13 +65,29 @@ export function SettingsPanel({ api, initial, onSaved }: { api: Api; initial: Se
     setDirty(true);
     setMessage(null);
     setForm((f) => {
-      const cur = f.roles[role] ?? { provider: "fake" as ProviderId, model: "fake" };
+      const cur = f.roles[role] ?? effective(f, role);
       const next = { ...cur, ...patch };
       if (patch.provider && patch.provider !== cur.provider) next.model = patch.provider === "fake" ? "fake" : SUGGESTIONS[patch.provider][0] ?? "";
       return { ...f, roles: { ...f.roles, [role]: next } };
     });
   };
-  const usesCustom = ROLES.some((r) => form.roles[r.id]?.provider === "custom");
+  /** A role left out of the record does the same as the job it follows. */
+  function effective(f: Settings, role: RoleName): ModelRef {
+    const own = f.roles[role];
+    if (own) return own;
+    const sameAs = ROLES.find((r) => r.id === role)?.sameAs;
+    return (sameAs && f.roles[sameAs]) || FALLBACK;
+  }
+  const clearRole = (role: RoleName) => {
+    setDirty(true);
+    setMessage(null);
+    setForm((f) => {
+      const roles = { ...f.roles };
+      delete roles[role];
+      return { ...f, roles };
+    });
+  };
+  const usesCustom = ROLES.some((r) => effective(form, r.id).provider === "custom");
 
   async function save() {
     setSaving(true);
@@ -102,8 +121,7 @@ export function SettingsPanel({ api, initial, onSaved }: { api: Api; initial: Se
     }
   }
   async function test(role: RoleName) {
-    const ref = form.roles[role];
-    if (!ref) return;
+    const ref = effective(form, role);
     setTests((t) => ({ ...t, [role]: { busy: true } }));
     try {
       const r = await api.test(ref);
@@ -121,7 +139,9 @@ export function SettingsPanel({ api, initial, onSaved }: { api: Api; initial: Se
         <h3>Who does each job</h3>
         <p className="quiet">Each job can use a different service and model. Type any model name; the list only suggests.</p>
         {ROLES.map((r) => {
-          const ref = form.roles[r.id] ?? { provider: "fake" as ProviderId, model: "fake" };
+          const ref = effective(form, r.id);
+          const inherits = r.sameAs !== undefined && form.roles[r.id] === undefined;
+          const sameTitle = r.sameAs ? ROLES.find((x) => x.id === r.sameAs)?.title ?? r.sameAs : "";
           const t = tests[r.id];
           const listId = `models-${r.id}`;
           return (
@@ -129,14 +149,16 @@ export function SettingsPanel({ api, initial, onSaved }: { api: Api; initial: Se
               <div className="role-title"><b>{r.title}</b><span className="quiet">{r.note}</span></div>
               <label>
                 <span>Service</span>
-                <select value={ref.provider} onChange={(e) => setRole(r.id, { provider: e.target.value as ProviderId })}>
+                <select value={inherits ? "" : ref.provider}
+                        onChange={(e) => (e.target.value === "" ? clearRole(r.id) : setRole(r.id, { provider: e.target.value as ProviderId }))}>
+                  {r.sameAs && <option value="">Same as “{sameTitle}”</option>}
                   {PROVIDERS.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
                 </select>
               </label>
               <label className="grow">
                 <span>Model</span>
                 <input type="text" list={listId} value={ref.model} placeholder={PLACEHOLDER[ref.provider]} spellCheck={false} autoComplete="off"
-                       disabled={ref.provider === "fake"} onChange={(e) => setRole(r.id, { model: e.target.value })} />
+                       disabled={inherits || ref.provider === "fake"} onChange={(e) => setRole(r.id, { model: e.target.value })} />
                 <datalist id={listId}>{SUGGESTIONS[ref.provider].map((m) => <option key={m} value={m} />)}</datalist>
               </label>
               <button type="button" className="btn" disabled={t?.busy} onClick={() => void test(r.id)}>{t?.busy ? "Testing…" : "Test connection"}</button>

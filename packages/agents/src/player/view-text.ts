@@ -23,6 +23,9 @@ function hours(h: number): string {
 
 const FATIGUE = ["fresh", "tired", "worn", "spent"];
 
+/** The contract's fixed labels for the three sides, in words that fit any campaign. */
+export const SIDE_WORD = { allied: "own side", french: "enemy", neutral: "neutral" } as const;
+
 function section(title: string, lines: string[]): string {
   return lines.length ? `## ${title}\n${lines.join("\n")}` : `## ${title}\n(none)`;
 }
@@ -31,6 +34,7 @@ export function viewText(view: PlayerView): string {
   const placeName = new Map(view.places.map((p) => [p.id, p.name]));
   const name = (id: string) => placeName.get(id) ?? id;
 
+  const who = view.character.name;
   const head = [
     `Campaign: ${view.campaignName}`,
     `Now: ${view.nowText} (${view.now}). Daylight left: ${hours(view.hoursOfDaylightLeft)}.`,
@@ -55,7 +59,7 @@ export function viewText(view: PlayerView): string {
     return `- [${about}] ${b.statement}${where}${strength} (${b.confidence}; ${b.basis}; source: ${b.source}; ${hours(b.ageHours)} old${flags ? `; ${flags}` : ""})`;
   });
 
-  const people = view.people.map((p) => `- ${p.name}, ${p.role} (${p.side}). ${p.where}. ${p.status}.${p.note ? ` ${p.note}` : ""}`);
+  const people = view.people.map((p) => `- ${p.name}, ${p.role} (${SIDE_WORD[p.side]}). ${p.where}. ${p.status}.${p.note ? ` ${p.note}` : ""}`);
 
   const letters = view.letters.map(
     (l) => `- From ${l.from} to ${l.to}, written ${l.writtenAt}${l.arrivedAt ? `, arrived ${l.arrivedAt}` : ""}: ${l.summary}\n  "${l.body.replace(/\s*\n\s*/g, " ")}"`,
@@ -75,9 +79,9 @@ export function viewText(view: PlayerView): string {
   });
 
   return [
-    "# What Charles knows",
+    `# What ${who} knows (${who} is the player's character)`,
     head.join("\n"),
-    section("Background", [view.background.trim()]),
+    section("The campaign's own brief (written for this campaign: the setting, who the character is, the story so far)", [view.background.trim()]),
     section("His commander's intent", intent),
     section("Standing orders", view.standingOrders.map((s) => `- ${s}`)),
     section("His own force (exact where under his eye, otherwise as last reported)", own),
@@ -118,7 +122,7 @@ export function readBackText(r: ReadBack): string {
   return [
     `Order as read back: ${r.restated}`,
     `Tasks:\n${tasks.join("\n") || "- (none)"}`,
-    `Charles himself: ${r.characterLocation}`,
+    `The character himself: ${r.characterLocation}`,
     r.assumptions.length ? `Assumptions:\n${r.assumptions.map((a) => `- ${a}`).join("\n")}` : "",
     r.question ? `Question asked: ${r.question}` : "",
     r.warning ? `Warning given by ${r.warning.speaker}: ${r.warning.text}` : "",
@@ -130,7 +134,7 @@ export function readBackText(r: ReadBack): string {
 export function digestText(d: PlayerDigest): string {
   const open = d.rolls.open.map((r) => `- ${r.name}: needed ${r.odds} or less, rolled ${r.roll}: ${r.pass ? "passed" : "failed"}.${r.line ? ` ${r.line}` : ""}`);
   return [
-    "# What happened, as far as Charles could see",
+    "# What happened, as far as the character could see",
     `From ${d.from} to ${d.to} (${d.elapsedText}).`,
     `Dice he could see:\n${open.join("\n") || "- (none)"}`,
     d.rolls.sealedCount > 0
@@ -146,5 +150,5 @@ export function digestText(d: PlayerDigest): string {
 export function historyText(history: QAEntry[], keep = 6): string {
   const recent = history.filter((h) => h.mode !== "reveal").slice(-keep);
   if (!recent.length) return "";
-  return `Earlier questions this turn:\n${recent.map((h) => `Q: ${h.question}\nA (${h.mode === "outside" ? "out of character" : "as Charles"}): ${h.answer}`).join("\n")}`;
+  return `Earlier questions this turn:\n${recent.map((h) => `Q: ${h.question}\nA (${h.mode === "outside" ? "out of character" : h.mode === "research" ? "out of character, looked up in real sources" : "in character"}): ${h.answer}`).join("\n")}`;
 }

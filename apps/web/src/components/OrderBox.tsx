@@ -1,12 +1,20 @@
 import { useState } from "react";
-import type { QAEntry, ReadBack } from "@desk/contracts";
+import type { MemoryEntry, QAEntry, ReadBack } from "@desk/contracts";
 import { Markdown } from "./Markdown.tsx";
+import { SourceList, SpoilerGate } from "./Research.tsx";
 
-const MODE_LABEL: Record<QAEntry["mode"], string> = { charles: "Charles knows", outside: "Outside the story", reveal: "Hidden truth" };
+const MODE_LABEL: Record<QAEntry["mode"], string> = { charles: "Charles knows", outside: "Outside the story", reveal: "Hidden truth", research: "Looked up, outside the story" };
 
-export function AskThread({ entries, busy, onReveal }: { entries: QAEntry[]; busy: boolean; onReveal: (question: string) => void }) {
+export function AskThread({ entries, busy, onReveal, onOpenNote, looking }: {
+  entries: QAEntry[]; busy: boolean; onReveal: (question: string) => void;
+  /** Fetches the full note behind a spoiler answer, once the player has confirmed. */
+  onOpenNote: (entry: QAEntry) => Promise<MemoryEntry>;
+  /** A question being looked up now, shown at the foot of the thread until its answer comes. */
+  looking?: string | null;
+}) {
   const [confirming, setConfirming] = useState<string | null>(null);
-  if (entries.length === 0) return null;
+  const [opened, setOpened] = useState<Record<string, MemoryEntry>>({});
+  if (entries.length === 0 && !looking) return null;
   const revealed = new Set(entries.filter((e) => e.mode === "reveal").map((e) => e.question));
   return (
     <ol className="thread" aria-label="Questions asked this turn">
@@ -17,6 +25,18 @@ export function AskThread({ entries, busy, onReveal }: { entries: QAEntry[]; bus
             <span className="qa-label">{MODE_LABEL[e.mode]}</span>
             {e.mode === "reveal" && <span className="qa-note">Charles does not know this.</span>}
             <Markdown text={e.answer} />
+            {e.mode === "research" && <SourceList sources={e.sources ?? []} />}
+            {e.mode === "research" && e.spoiler && (
+              opened[e.id] ? (
+                <div className="full-note">
+                  <span className="qa-label spoiled">The full note: what really happened</span>
+                  <Markdown text={opened[e.id]!.text} />
+                  <SourceList sources={opened[e.id]!.sources ?? []} />
+                </div>
+              ) : (
+                <SpoilerGate busy={busy} onOpen={async () => { const note = await onOpenNote(e); setOpened((o) => ({ ...o, [e.id]: note })); }} />
+              )
+            )}
           </div>
           {e.suggestOutside && e.mode !== "reveal" && !revealed.has(e.question) && (
             confirming === e.id ? (
@@ -31,6 +51,12 @@ export function AskThread({ entries, busy, onReveal }: { entries: QAEntry[]; bus
           )}
         </li>
       ))}
+      {looking && (
+        <li className="qa qa-research qa-looking" aria-live="polite">
+          <p className="qa-q">{looking}</p>
+          <p className="stage"><span className="pulse" aria-hidden="true" />Looking it up in real sources… This can take a minute. The clock does not move.</p>
+        </li>
+      )}
     </ol>
   );
 }
@@ -83,8 +109,8 @@ export function ReadBackCard({ readBack, revision, busy, onCommit, onChange, onC
   );
 }
 
-export function OrderBox({ text, onText, busy, pending, onAsk, onOrder, changing }: {
-  text: string; onText: (t: string) => void; busy: boolean; pending: string | null; onAsk: () => void; onOrder: () => void; changing: boolean;
+export function OrderBox({ text, onText, busy, pending, onAsk, onLookUp, onOrder, changing }: {
+  text: string; onText: (t: string) => void; busy: boolean; pending: string | null; onAsk: () => void; onLookUp: () => void; onOrder: () => void; changing: boolean;
 }) {
   const empty = text.trim().length === 0;
   return (
@@ -95,8 +121,9 @@ export function OrderBox({ text, onText, busy, pending, onAsk, onOrder, changing
                 onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !empty && !busy) { e.preventDefault(); onOrder(); } }} />
       <div className="actions">
         <button type="button" className="btn" disabled={busy || empty} onClick={onAsk}>{pending === "ask" ? "Asking…" : "Ask"}</button>
+        <button type="button" className="btn" disabled={busy || empty} onClick={onLookUp} title="Search real sources, outside the story. Slower than asking.">{pending === "research" ? "Looking it up…" : "Look it up"}</button>
         <button type="submit" className="btn primary" disabled={busy || empty}>{pending === "draft" ? "Reading it back…" : "Give orders"}</button>
-        <span className="quiet hint">Asking never moves the clock. Orders are read back before anything happens.</span>
+        <span className="quiet hint">Asking and looking up never move the clock. Orders are read back before anything happens.</span>
       </div>
     </form>
   );

@@ -97,6 +97,75 @@ const map: WorldInput["map"] = {
     { text: "west bank", x: 36, y: 60 },
     { text: "east bank", x: 62, y: 44 },
   ],
+  // The lie of the land as Charles knows it. Ground only: nothing here says where anyone stands.
+  // Outlines are loose and meant to be smoothed. See NOTES.md, section 10, for what is real and what is made up.
+  terrain: [
+    {
+      id: "t-oak-wood", kind: "wood", name: "The oak wood", invented: true,
+      note: "Dense oak. Hides a brigade from the open ground; guns move only on the rides.",
+      points: [[51.5, 50.6], [52.6, 50.2], [54, 50.4], [55.4, 51.2], [56, 52.6], [55.6, 54.4], [54.4, 55.6], [52.8, 55.8], [51.6, 55], [51.1, 53.4], [51.1, 51.8]],
+    },
+    {
+      id: "t-ford-scrub", kind: "wood", name: "Oak scrub above the upper ford", invented: true,
+      note: "Thin oak and broom. Covers men on foot most of the way to the upper ford; no cover for a column of horse.",
+      points: [[51.9, 57], [53.5, 56.8], [55, 58], [55.2, 60.4], [53.8, 62.4], [52.2, 62.6], [51.6, 60.6], [51.5, 58.6]],
+    },
+    {
+      id: "t-open-ground", kind: "plain", name: "Open pasture below Sabugal", invented: true,
+      note: "Bare pasture between the town and the wood. A horseman is seen a mile off; foot caught here by cavalry have no cover.",
+      points: [[50.9, 41.6], [54.4, 42], [56.6, 45], [55.6, 49.4], [52.8, 49.8], [51, 49.6], [50.6, 45.4]],
+    },
+    {
+      id: "t-brook", kind: "stream", name: "Brook to the horse ford", invented: true,
+      note: "A shallow brook off the ridge. No obstacle, but its banks are soft and hold hoofprints.",
+      points: [[58.4, 47.6], [56.4, 46.6], [54.2, 46.6], [52, 47.2], [50, 48]],
+    },
+    {
+      id: "t-water-meadows", kind: "marsh", name: "Water meadows", invented: true,
+      note: "Under water whenever the river is up. Slow for foot, bad for horses, impassable to guns.",
+      points: [[47, 50], [49.2, 49.6], [49.8, 52], [49.9, 55], [48.4, 57], [46.6, 55.2], [46.2, 52.2]],
+    },
+    {
+      id: "t-ridge", kind: "ridge", name: "The ridge above Junot", relief: 2, invented: true,
+      note: "Wet, bare crest. Looks east over the bivouac ground; Sabugal can be seen from its northern spur. Steep on the east face: no guns.",
+      points: [[58.4, 47], [59, 49], [59.6, 51], [60, 53], [60.6, 55], [61.6, 57], [63, 58.6]],
+    },
+    {
+      id: "t-bivouac-valley", kind: "valley", name: "The valley of the hill road", invented: true,
+      note: "Sheltered hollow carrying the hill road towards Alfaiates. Good going for wagons; overlooked from the ridge.",
+      points: [[61.6, 48.4], [63, 51], [64, 54], [65.6, 56.4], [68.4, 57.6], [72, 57], [75, 56]],
+    },
+    {
+      id: "t-west-rise", kind: "ridge", name: "Rise on the west bank", relief: 1, invented: true,
+      note: "Low rolling rise. Ground behind it cannot be seen from the east bank or from Sabugal.",
+      points: [[44, 35], [43, 41], [42.6, 47], [43, 53], [44.4, 59], [47, 65]],
+    },
+    {
+      id: "t-south-hills", kind: "hills", name: "The hills to the south", relief: 2, invented: true,
+      note: "Empty hill country, tracks only. Guns can go by the track from the wood, slowly; few villages and little food.",
+      points: [[56, 64], [62, 62], [69, 64], [73, 69], [74, 76], [71, 81], [66, 80.5], [62, 77], [58, 72], [55.5, 68]],
+    },
+    {
+      id: "t-malcata", kind: "high_ground", name: "Serra da Malcata", relief: 3,
+      note: "High, empty mountain on the Spanish border, running on into the Sierra de Gata. The Côa rises here. Mule tracks only; no supplies.",
+      points: [[80, 70], [88, 67], [96, 69], [99, 77], [98, 88], [92, 95], [82, 96], [76, 91], [75, 83], [77, 75]],
+    },
+    {
+      id: "t-alfaiates-upland", kind: "plain", name: "Upland towards Alfaiates", invented: true,
+      note: "High rolling pasture and rye, stone walls, few trees. Fast for cavalry; dust or fires show for miles.",
+      points: [[57, 34], [70, 30], [85, 33], [94, 41], [93, 50], [82, 51.5], [70, 49], [62, 44.5], [57.4, 40]],
+    },
+    {
+      id: "t-guarda-heights", kind: "high_ground", name: "The heights of Guarda", relief: 3,
+      note: "Guarda stands on high ground. The road climbs hard to it; a rearguard there sees a long way east.",
+      points: [[0, 0], [10, 0], [15, 4], [15.5, 10], [12, 15.5], [5, 17], [0, 14]],
+    },
+    {
+      id: "t-coa-lower-valley", kind: "valley", name: "The Côa below Sabugal",
+      note: "The river runs north in a deepening, steep-sided valley. Crossings are few below the town.",
+      points: [[50.4, 37], [51, 30], [51.5, 22], [52, 15], [53, 7], [54, 0]],
+    },
+  ],
 };
 
 /* ───────────── units ───────────── */
@@ -295,7 +364,7 @@ const people: WorldInput["people"] = [
   {
     id: "harriet", name: "Lady Harriet Manners", role: "Charles's wife", side: "allied",
     placeId: "far-away",
-    note: "In Lisbon since 1809, in a house in the Buenos Ayres district. She fed the refugees through the winter by paying them wages, and is trusted by Wellington and the Regency. Charles has not seen her for nearly three years. No letter from her reached him in the week before 27 March.",
+    note: "In Lisbon since 1809, in a house in the Buenos Ayres district. She fed the refugees through the winter by paying them wages, and is trusted by Wellington and the Regency. Charles last had five days with her in July 1809, so far as the story tells. No letter from her reached him in the week before 27 March.",
     hiddenNote: "Her work from mid-March (boats, bread and shoes for Beresford; colours for the mounted Portuguese) is provisional in the household story and is not known to Charles. Treat nothing after 27 March as fixed.",
   },
   {

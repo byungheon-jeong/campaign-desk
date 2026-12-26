@@ -120,3 +120,109 @@ is treated as provisional and is kept out of everything Charles can see.
 ## 8. The recommendation
 
 The game master said "I'd take E." It is given to Lieutenant Colonel Taylor, in the same words.
+
+## 9. The story as memory (`storyEntries()`)
+
+The story from 1799 to 15:00 on 27 March 1811, as shelf entries of kind "story". The text lives in
+`src/story/*.ts`, one file per stretch of the story. Ids are `story-<slug>` and must not be renamed
+once a campaign has been started from them. `createdAt` is one fixed moment. The tests read this line:
+
+STORY: player=56 hidden=6 outside=15 total=77
+
+| Audience | Entries | What is in them |
+|---|---|---|
+| player | 56 | India 12; the Cape, the Plate and England 8; the Peninsula to 4 March 1811, 7; the replay, 5 to 27 March, 8; standing subjects and people 18; Harriet in Lisbon to February 1811, 3 |
+| hidden | 6 | Three for March 1811 (dice results on the French side, Masséna's order of march and the state of each corps, the near things of 25 to 27 March and what is unset); Haddon Hall; two for the household from mid-March, marked PROVISIONAL |
+| outside | 15 | How the story is kept; design rulings; the replay ruling; two comparisons with real history before March 1811; open questions (four entries); the real people; household estimates; and three spoilers: real March 1811, the proposed honours, real Lisbon and Beresford's spring |
+
+**Rules followed.**
+- Sources rank: live play, then the differences file, then the three documents.
+- "About", "estimate", "proposed", "in outline" and "invented" are kept where the sources have them.
+- Dialogue is quoted only where the sources give it. Long scenes are cut down to their turning lines.
+- The player is never named; he is "the player".
+- `gameDate` is the start of the episode. Where the sources give only a day, the time is 00:00;
+  only a month, the 1st (or mid-month where they say "mid" or the event follows another that month);
+  only a year, 1 January. Treat these as order, not as fact. Standing subjects have no date.
+- Player entries carry no dice, odds or referee's remarks, and nothing dated after the opening.
+  "The 28th" appears only as Wellington's stated plan.
+- Spoiler is set on outside notes that tell real history of this war after 27 March 1811. I set it
+  cautiously: the note on real March 1811 is marked because it points at how the real retreat went on.
+
+**Left out, and why.**
+- The first line of play for spring 1811 (first Sabugal, the oxen, Fuentes, May): discarded by the replay.
+  One outside entry says that it was discarded and nothing more.
+- The full England scenes: about 5,000 words. Four entries keep the events, sums, promises and key lines.
+- The Big Five and Jungian reading of Harriet, and her real embassy years in detail: analysis, not story.
+  One line each in the outside entry on the real Harriet.
+- Options offered and not chosen (Cádiz 1810, the leak, a child, the missed Friday, the fever): listed in
+  one outside entry as threads not taken up, so nobody mistakes them for events.
+- Background on the Holkar war, the Company and the cash-flow engine beyond what Charles did: real
+  chronology and proposals with no decisions in them. The story's own differences are in one outside line.
+- John's investments and the proposed yearly trade figures: guesses on guesses.
+- The five older files on the player's computer: superseded; one line.
+- Web links from the transcripts: the sources were not re-opened, so entries carry no `sources`.
+- The household's first answer on Harriet's position (written when Beresford had taken the Portuguese):
+  replaced in play by the revised answer.
+
+**Contradictions settled.**
+
+| # | Sources disagree | Choice |
+|---|---|---|
+| 1 | Documents and differences file: Beresford takes the Portuguese troops in March 1811 and Trant rebuilds them as a rebuke. Replay: they stay with Charles | Replay. The old version is only in the outside entry on the replay |
+| 2 | Documents: on 5 March he rides with about 50 and the other 400 to 450 carry food. Replay: a brigade of about 1,280 follows three days behind; Trant feeds the villages | Replay |
+| 3 | Documents: he has not seen Harriet since June 1808 ("nearly three years"). Household play: five days in Lisbon in July 1809, after thirteen months | Household play. **The person note for Harriet in `opening.ts` said "nearly three years"; changed to match** |
+| 4 | Documents: Badajoz still besieged, outcome open. Replay: fell on 14 March | Replay. Charles knows it |
+| 5 | Replay first said Sánchez held letters in which Junot reports he is through; corrected to "only about shoes" | The correction, as in section 4 |
+| 6 | Replay first described the French as cut off and searching; corrected to a queue | The correction. The queue is hidden; Charles has it as a guess |
+| 7 | Household question: "his great victory against Soult" in 1811 | Read as Junot at the Mondego ford, as the game master did |
+| 8 | Household: Beresford "took the Portuguese", then "old friends from the Cape and Montevideo" | Old friends; nothing taken |
+| 9 | Trant already at Oporto, or landing with Charles on 28 June 1808 | Lands with him (the player asked for it) |
+| 10 | Motion against his raids fails "around New Year" (Portugal table) or in late January (England table and scene) | Late January |
+| 11 | Pitt dies January 1806 (slip in chat) or around the end of 1806 | End of 1806 |
+| 12 | Night raid of 25 February rolled twice | Second throw: eight guns and 14 powder wagons |
+| 13 | Mondego: militia or riflemen feign the retreat; 471 or about 520 Allied; 1,800 or 1,700 French | The revised version: riflemen, 520, 1,700 |
+| 14 | Lacombe brings Masséna 1,900 or about 1,300 | 1,300, leaving 600 in Coimbra |
+| 15 | Vimeiro: 4,000 captured, or about 2,500 captured and 5,300 reaching Lisbon | The revised figures |
+| 16 | Jerez: the French, or a mob | A mob |
+| 17 | Scouts: "50 riders" on 5 March, "60 scouts" on 11 and 22 March | Each kept with its date |
+| 18 | Strengths drift (Reynier 10,100, 9,600, 9,500; Junot 6,800 on the 22nd, about 7,000 by fires on the 25th; Ney 13,200, 13,000) | Each kept with its date, as estimates |
+| 19 | Sánchez: 200 lancers in 1809, 500 in 1810 and March 1811, 480 after the couriers | 500 then 480 for 1811; the 1809 figure is listed as an open gap |
+| 20 | Height "six foot five": proposed in the character document, spoken in the Belvoir scene | Used, since the scene is settled in outline |
+| 21 | Stevenson as a friend: "settled in outline" after Assaye, "proposed" in the relationships table | Friend settled; "near retirement" proposed |
+| 22 | Charles is lieutenant colonel of the 20th, yet Taylor leads it | Left open, as in section 2; Taylor "leads the 20th in Portugal" |
+| 23 | Baird "defends him in Parliament by letter" (differences) and the Commons scene, which does not show it | Both kept: the letter is read out in the debate |
+| 24 | Assaye force: table adds to 850; losses "about 130 of 800" | Both figures kept as given |
+| 25 | Corunna rearguard "lost 170 of about 950" (household) and the Côa "Charles 170" (documents) | Both kept; they are different fights |
+| 26 | Lord Wellesley protecting him after Ocaña: "played" or "settled in outline" | Settled in outline |
+| 27 | Household dates: Harriet's work for Beresford "mid-March to early April" with no days given | All of it hidden and provisional, including what may fall before the 27th, because Charles has had no letter |
+| 28 | Plan D (fires and guns shown) advised by the game master, refused by the player | Refused; recorded as a design ruling |
+
+**For the owner to confirm with the player.**
+- That Charles and Harriet last met in July 1809 (row 3), or whether they have met since.
+- That Haddon Hall is still unknown to Charles (he noticed plaster and an owl feather in 1808).
+- Whether the household scenes from mid-March should stay wholly hidden (row 27).
+- His rank: still colonel acting as brigadier; the honours proposed for 1811 are filed as unconfirmed.
+
+## 10. Terrain on the opening map
+
+Thirteen features under `map.terrain`, on the same grid as the places. Notes speak of ground only,
+never of who stands on it, so they do not go out of date.
+
+| Feature | Kind | From |
+|---|---|---|
+| The oak wood | wood | Play: "TAYLOR, in the oak woods". Outline invented; holds `oak-wood`, and `wood-edge` sits on its northern rim |
+| Oak scrub above the upper ford | wood | Invented, from "oak woods" in the plural; covers the way to the upper ford |
+| Open pasture below Sabugal | plain | Invented, from the patrol halting "in the open" 400 yards off |
+| Brook to the horse ford | stream | Invented |
+| Water meadows | marsh | Invented, west bank, from the river being up |
+| The ridge above Junot | ridge | Play: "a wet ridge"; the northern spur is the choice in section 2. Line invented; passes through `ridge` |
+| The valley of the hill road | valley | Invented; passes through `junot-camp` and ends at `tracks` |
+| Rise on the west bank | ridge | Invented, so that the barn is out of sight of the river |
+| The hills to the south | hills | Play: "south into the hills", "the hills are nearly empty". Outline invented; holds `south-hills` |
+| Upland towards Alfaiates | plain | Invented in outline and character. The real country there is high and open, but I did not check it |
+| Serra da Malcata | high ground | Real: lies south-east of Sabugal on the Spanish border and runs into the Sierra de Gata; the Côa rises in it. Outline is a sketch |
+| The heights of Guarda | high ground | Real: Guarda stands on high ground north-west. Outline is a sketch |
+| The Côa below Sabugal | valley | Real: the river flows north in a deepening valley towards Almeida. Line follows the river |
+
+The Serra da Estrela, west of Guarda, is left off: on this compressed sketch I could not place it
+without guessing where Wellington's road crosses it.

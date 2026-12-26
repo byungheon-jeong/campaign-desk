@@ -8,9 +8,12 @@
  *  - Commit → stages, dice, digest, a streamed scene, then a new situation at 5 pm.
  *  - An order containing the word "fail" stops with an error that Retry clears.
  *  - A question containing "really", "truth" or "actually" suggests stepping outside.
+ *  - Look it up → a sourced note after a pause. A question about what "happened", the "battle" or
+ *    its "outcome" gives a spoiler: a safe answer, and a full note that must be opened on purpose.
+ *  - After a turn is finished, a background note is filed and announced on the event stream.
  */
 import type {
-  ModelRef, PlayerDigest, PlayerView, ProviderId, PublicRolls, QAEntry, ServerEvent, Settings, SettingsPublic, Situation,
+  MemoryEntry, ModelRef, PlayerDigest, PlayerView, ProviderId, PublicRolls, QAEntry, ServerEvent, Settings, SettingsPublic, Situation,
   StateResponse, TurnPublic,
 } from "@desk/contracts";
 import type { Api } from "./api.ts";
@@ -80,7 +83,19 @@ const view0: PlayerView = {
     title: "The Côa above Sabugal",
     caveat: "Sketch, not to scale",
     rivers: [{ id: "coa", name: "River Côa", points: [[60, 97], [56, 85], [51, 73], [53, 61], [48, 49], [50, 37], [45, 25], [41, 9]] }],
-    labels: [{ text: "Hills, towards Spain", x: 88, y: 80 }, { text: "To Guarda", x: 14, y: 8 }],
+    labels: [{ text: "To Guarda", x: 14, y: 8 }],
+    terrain: [
+      { id: "t-valley", kind: "valley", name: "Côa valley", points: [[59, 96], [55, 84], [51, 73], [53, 61], [48, 49], [50, 37], [45, 25], [41, 10]], relief: 1, note: "Water meadows a few hundred yards wide. Anything on them is seen from both sides", invented: false },
+      { id: "t-oak", kind: "wood", name: "Oak wood", points: [[56, 49], [61, 46.5], [67, 48.5], [69.5, 54], [67, 60], [61, 62], [56.5, 59], [55, 54]], relief: 1, note: "Dense oak, hides a brigade", invented: true },
+      { id: "t-scrub", kind: "wood", name: "Bank scrub", points: [[55.5, 63], [58, 65], [57.5, 71], [55.5, 77], [53.8, 73], [54.3, 67]], relief: 1, note: "Alder and scrub along the east bank. Cover for men on foot, not for horses", invented: true },
+      { id: "t-ridge", kind: "ridge", name: "East ridge", points: [[73, 27], [75.5, 39], [74.5, 51], [77, 63], [75.5, 75]], relief: 2, note: "Long view over the valley. The scouts watch Sabugal from here", invented: true },
+      { id: "t-se", kind: "high_ground", name: "Hills towards Spain", points: [[80, 76], [90, 72.5], [99, 78], [100, 92], [91, 99], [81, 96], [77, 87]], relief: 3, note: "Steep, no guns", invented: false },
+      { id: "t-nw", kind: "high_ground", name: "Guarda heights", points: [[3, 5], [17, 1.5], [31, 6], [34, 16], [27, 26], [12, 28.5], [2, 20]], relief: 2, note: "High, bare ground. The road climbs it slowly", invented: false },
+      { id: "t-west", kind: "hills", name: "Low hills", points: [[13, 40], [26, 36.5], [37, 42], [39, 55], [31, 64], [17, 62.5], [10, 52]], relief: 1, note: "Rolling ground. It hides an army from the east bank", invented: false },
+      { id: "t-marsh", kind: "marsh", name: "Marshy flat", points: [[44.5, 68], [48.6, 66.6], [49.4, 72.5], [48, 78], [43.5, 77.5], [42.5, 72]], relief: 1, note: "Soft ground on the west side of the ford. Slow for horses, no guns", invented: true },
+      { id: "t-brook", kind: "stream", name: "Wood brook", points: [[74.5, 59], [68.5, 62.5], [62, 64.5], [56.5, 65.5], [52.6, 65.5]], relief: 1, note: "Ankle-deep. Its gully runs down to the river out of sight", invented: true },
+      { id: "t-fields", kind: "plain", name: "Open fields", points: [[58, 15], [70, 15], [70, 27], [58, 27]], relief: 1, note: "Ploughland. No cover at all", invented: false },
+    ],
   },
   places: [
     { id: "sabugal", name: "Sabugal", x: 52, y: 35, kind: "town", bank: "east", invented: false, knownToPlayer: true },
@@ -235,6 +250,38 @@ const settings0: SettingsPublic = {
   spentThisMonthUsd: 3.42,
 };
 
+const notes0: MemoryEntry[] = [
+  {
+    id: "note-1", kind: "research", audience: "outside", title: "Fords of the upper Côa in spring",
+    text: "The Côa above Sabugal runs in a narrow valley and is usually fordable in several places by late March, unless there has been heavy rain. Period accounts speak of fords that took infantry to the waist.\n\nNothing found says which fords would take guns. That stays a matter for the game.",
+    tags: ["côa", "ford", "sabugal"],
+    sources: [
+      { title: "Oman, A History of the Peninsular War, vol. IV", url: "https://archive.org/details/historyofpeninsu04oman", quote: "the river was fordable at many points" },
+      { title: "Sabugal, in the Portuguese survey gazetteer", url: "https://example.org/gazetteer/sabugal" },
+    ],
+    spoiler: false, createdAt: "2026-12-20T18:12:00.000Z",
+  },
+  {
+    id: "note-2", kind: "research", audience: "outside", gameDate: "1811-04-03T00:00", title: "What really happened at Sabugal",
+    text: "", tags: ["sabugal", "reynier"], sources: [], spoiler: true, createdAt: "2026-12-22T09:40:00.000Z",
+  },
+];
+const notesFull: Record<string, MemoryEntry> = {
+  "note-2": {
+    ...notes0[1]!,
+    text: "Sample only. In the real war the two armies met at Sabugal on 3 April 1811, in fog. The Light Division crossed at the wrong place and fought much of Reynier's corps alone before the rest of the army came up. Reynier drew off; the French left Portugal within days.",
+    sources: [{ title: "Oman, A History of the Peninsular War, vol. IV", url: "https://archive.org/details/historyofpeninsu04oman" }, { title: "A source with a bad address", url: "javascript:alert(1)" }],
+  },
+};
+const chronicle0: MemoryEntry[] = [
+  { id: "ch-1", kind: "chapter", audience: "player", gameDate: "1811-03-05T08:00", title: "The pursuit from the Mondego", text: "Charles held the fords of the Mondego for three days with two squadrons, and Masséna turned north. Wellington gave him Taylor's brigade and told him to stay on the French flank.", tags: ["mondego", "masséna", "taylor"], sources: [], spoiler: false, createdAt: "2026-12-10T10:00:00.000Z" },
+  { id: "ch-2", kind: "chapter", audience: "player", gameDate: "1811-03-18T06:00", title: "The road shut at Alfaiates", text: "With Sánchez's lancers he closed the Alfaiates road to French couriers for four days. Two bags of letters were taken. He crossed the Côa on the 22nd and hid the brigade in the oak wood.", tags: ["alfaiates", "sánchez", "côa"], sources: [], spoiler: false, createdAt: "2026-12-14T10:00:00.000Z" },
+  { id: "tn-10", kind: "turn", audience: "player", gameDate: "1811-03-26T14:00", turnSeq: 10, title: "He rides to Wellington", text: "**Order:** Charles rides to the barn west of the river to report in person.\n\nHe reached Lord Wellington at dusk. Wellington wants a ford and a brigade that has not been found.", tags: ["wellington", "barn"], sources: [], spoiler: false, createdAt: "2026-12-18T10:00:00.000Z" },
+  { id: "tn-11", kind: "turn", audience: "player", gameDate: "1811-03-26T20:30", turnSeq: 11, title: "Ormsby finds the upper ford", text: "**Order:** Charles rejoins the brigade. Captain Ormsby looks for a ford with the shepherd. Sánchez lets couriers pass.\n\nThe ford takes men and horses, not guns. On the afternoon of the 27th a French patrol followed hoofprints into the wood.", tags: ["ormsby", "ford", "patrol"], sources: [], spoiler: false, createdAt: "2026-12-19T10:00:00.000Z" },
+  { id: "st-1", kind: "story", audience: "player", gameDate: "1810-09-27T06:00", title: "Bussaco, and how he came to the staff", text: "From the story as first told: Charles carried Craufurd's message along the ridge at Bussaco and was taken on to the staff that winter, behind the Lines.", tags: ["bussaco", "craufurd"], sources: [], spoiler: false, createdAt: "2026-12-01T10:00:00.000Z" },
+  { id: "st-2", kind: "story", audience: "player", gameDate: "1811-02-10T09:00", title: "The household in Lisbon", text: "From the story as first told: his wife took the house on the Rua do Alecrim and wrote weekly. Her letters reach him about ten days late.", tags: ["lisbon", "household"], sources: [], spoiler: false, createdAt: "2026-12-01T10:05:00.000Z" },
+];
+
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 export function createMockApi(opts: { speed?: number } = {}): Api {
@@ -246,6 +293,8 @@ export function createMockApi(opts: { speed?: number } = {}): Api {
   let busy = false;
   let failedOnce = false;
   let qaCount = 0;
+  let notes = structuredClone(notes0);
+  const full = structuredClone(notesFull);
   const finished: TurnPublic[] = [
     {
       id: "turn-11", seq: 11, state: "narrated", startedAt: "1811-03-26T20:00",
@@ -310,6 +359,16 @@ export function createMockApi(opts: { speed?: number } = {}): Api {
       publicRolls = undefined;
       busy = false;
       emit({ type: "state", state: state() });
+      // What the referee asked to have looked up arrives later, in the background.
+      void wait(1500 * speed).then(() => {
+        if (notes.some((n) => n.id === "note-bg")) return;
+        notes = [...notes, {
+          id: "note-bg", kind: "research", audience: "outside", title: "How fast French infantry marched by night",
+          text: "Period practice put a night march on a poor road at about two miles an hour, with halts. Sample only.",
+          tags: ["march"], sources: [{ title: "Nafziger, Imperial Bayonets", url: "https://example.org/imperial-bayonets" }], spoiler: false, createdAt: new Date().toISOString(),
+        }];
+        emit({ type: "note", id: "note-bg", title: "How fast French infantry marched by night", spoiler: false });
+      });
     } finally {
       busy = false;
     }
@@ -318,11 +377,26 @@ export function createMockApi(opts: { speed?: number } = {}): Api {
   return {
     state: async () => state(),
     async ask(question, mode) {
-      await wait(500 * speed);
+      await wait((mode === "research" ? 2600 : 500) * speed);
       qaCount += 1;
-      const base = { id: `qa-${qaCount}`, at: new Date().toISOString(), question };
+      const base = { id: `qa-${qaCount}`, at: new Date().toISOString(), question, sources: [], spoiler: false };
       let entry: QAEntry;
-      if (mode === "reveal") {
+      if (mode === "research") {
+        const spoiler = /\b(happen|happened|battle|outcome|won|win)\b/i.test(question);
+        const id = `note-q${qaCount}`;
+        const sources = [
+          { title: "Oman, A History of the Peninsular War, vol. IV", url: "https://archive.org/details/historyofpeninsu04oman" },
+          { title: "Napier, History of the War in the Peninsula, book XII", url: "https://example.org/napier/book-12" },
+        ];
+        const fullText = spoiler
+          ? "Sample only. In the real war Wellington attacked Reynier at Sabugal on 3 April 1811, in fog. The French were driven off and left Portugal within the week."
+          : "Sample only. A French dragoon regiment of 1811 took the field with three or four squadrons, seldom more than 500 sabres after a winter in Portugal. A patrol of 80 would be most of one squadron.";
+        const safe = "The ground and the armies are as the game shows them: Reynier's corps lay about Sabugal at the end of March 1811, behind the Côa. What came of it afterwards is in the full note.";
+        const note: MemoryEntry = { id, kind: "research", audience: "outside", title: spoiler ? "Sabugal, spring 1811: what followed" : "French dragoon regiments in 1811", text: fullText, tags: [], sources, spoiler, createdAt: base.at };
+        full[id] = note;
+        notes = [...notes, spoiler ? { ...note, text: "", sources: [] } : note];
+        entry = { ...base, id, mode: "research", answer: spoiler ? safe : fullText, suggestOutside: false, sources: spoiler ? [] : sources, spoiler };
+      } else if (mode === "reveal") {
         entry = { ...base, mode: "reveal", answer: "Sample hidden truth (mock only): the patrol's officer has counted about forty horses and takes them for guerrillas. He has not yet sent a rider back.", suggestOutside: false };
       } else if (/\b(really|truth|actually)\b/i.test(question)) {
         entry = { ...base, mode: "charles", answer: "Charles cannot know that from where he stands. He can see the patrol and nothing behind it.", suggestOutside: true };
@@ -377,6 +451,23 @@ export function createMockApi(opts: { speed?: number } = {}): Api {
       void resolve("narrate");
     },
     journal: async () => ({ turns: structuredClone(finished) }),
+    async notes() {
+      await wait(150 * speed);
+      return { notes: structuredClone(notes) };
+    },
+    async openNote(id) {
+      await wait(300 * speed);
+      const note = full[id];
+      if (!note) throw new Error("That note could not be found.");
+      notes = notes.map((n) => (n.id === id ? note : n));
+      return { note: structuredClone(note) };
+    },
+    async chronicle(q) {
+      await wait(150 * speed);
+      const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+      const hit = (e: MemoryEntry) => words.every((w) => `${e.title} ${e.text} ${e.tags.join(" ")}`.toLowerCase().includes(w));
+      return { entries: structuredClone(chronicle0.filter(hit)) };
+    },
     settings: async () => structuredClone(settings),
     async saveSettings(s: Settings) {
       await wait(200 * speed);

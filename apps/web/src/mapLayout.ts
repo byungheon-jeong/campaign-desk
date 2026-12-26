@@ -5,6 +5,7 @@
  */
 import type { MapMarker, PlayerView, Place } from "@desk/contracts";
 import { ageShort, ageWords } from "./words.ts";
+import { buildTerrain, inside, spline, type TerrainFeature, type TerrainShape } from "./terrain.ts";
 
 export type Pt = [number, number];
 export interface Box { x0: number; y0: number; x1: number; y1: number }
@@ -19,6 +20,9 @@ export interface Label {
   /** No free spot was found: shown only on hover or when selected. */
   hidden: boolean;
 }
+
+/** A quiet name on the ground itself: may run along a ridge or a valley. */
+export interface GroundLabel { x: number; y: number; angle: number; text: string; size: number; spacing: number; box: Box; hidden: boolean }
 
 export interface MarkerItem {
   id: string;
@@ -54,6 +58,9 @@ export interface Layout {
   drifts: DriftItem[];
   riverLabels: { id: string; text: Label }[];
   notes: Label[];
+  terrain: TerrainShape[];
+  terrainLabels: { id: string; label: GroundLabel }[];
+  bankLabels: GroundLabel[];
   north: Pt;
   here?: Pt;
 }
@@ -141,6 +148,46 @@ export function combinedStrength(markers: MapMarker[]): string {
   if (totals.has("guns")) totals.delete("gunners");
   if (totals.size === 0) return `${markers.length} units`;
   return [...totals].map(([noun, n]) => `${n.toLocaleString("en-GB")} ${noun}`).join(", ");
+}
+
+function nearestOnRun(run: Pt[], p: Pt): { d: number; at: number } {
+  let best = { d: Infinity, at: 0 };
+  for (let i = 0; i < run.length - 1; i++) {
+    const a = run[i]!, b = run[i + 1]!;
+    const vx = b[0] - a[0], vy = b[1] - a[1];
+    const len2 = vx * vx + vy * vy || 1;
+    const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / len2));
+    const d = Math.hypot(a[0] + vx * t - p[0], a[1] + vy * t - p[1]);
+    if (d < best.d) best = { d, at: i + t };
+  }
+  return best;
+}
+
+/**
+ * A valley that follows a river is drawn along the river's own course, so the water always
+ * lies on the valley floor however roughly the two were sketched.
+ */
+export function seatValleys(terrain: TerrainFeature[], rivers: PlayerView["map"]["rivers"]): TerrainFeature[] {
+  return terrain.map((f) => {
+    if (f.kind !== "valley") return f;
+    for (const r of rivers) {
+      const run = r.points as Pt[];
+      if (run.length < 2) continue;
+      const near = f.points.map((p) => nearestOnRun(run, p as Pt));
+      if (near.some((n) => n.d > 8)) continue;
+      const lo = Math.min(...near.map((n) => n.at)), hi = Math.max(...near.map((n) => n.at));
+      if (hi - lo < 0.2) continue;
+      const at = (k: number): Pt => {
+        const i = Math.min(run.length - 2, Math.floor(k)), t = k - i;
+        return [run[i]![0] + (run[i + 1]![0] - run[i]![0]) * t, run[i]![1] + (run[i + 1]![1] - run[i]![1]) * t];
+      };
+      const pts: Pt[] = [at(lo)];
+      for (let i = Math.floor(lo) + 1; i <= Math.ceil(hi) - 1; i++) pts.push(run[i]!);
+      pts.push(at(hi));
+      return { ...f, points: pts };
+    }
+    return f;
+  });
 }
 
 const AGED: MapMarker["kind"][] = ["own_detached", "reported", "stale", "lost"];
@@ -419,5 +466,87 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
     if (!text.hidden) notes.push(text);
   }
 
-  return { mode, W, H, scale, project, inFrame, items, places, off, drifts, riverLabels, notes, north, here: hereView?.pt };
+  // 7. The ground: names on the features themselves, and the two banks. Lowest claim on space.
+  const terrain = buildTerrain(seatValleys(view.map.terrain ?? [], view.map.rivers), project, scale);
+  function ground(x: number, y: number, angle: number, text: string, size: number, spacing: number): GroundLabel | null {
+    const w = textWidth(text, size) + spacing * text.length, h = size * 1.15;
+    const a = (angle * Math.PI) / 180;
+    const bw = Math.abs(w * Math.cos(a)) + Math.abs(h * Math.sin(a)), bh = Math.abs(w * Math.sin(a)) + Math.abs(h * Math.cos(a));
+    const box: Box = { x0: x - bw / 2, y0: y - bh / 2, x1: x + bw / 2, y1: y + bh / 2 };
+    if (box.x0 < bounds.x0 || box.y0 < bounds.y0 || box.x1 > bounds.x1 || box.y1 > bounds.y1) return null;
+    if (taken.some((t) => overlap(box, t, 0.4) > 0) || solid.some((o) => overlap(box, o.box, 0.2) > 0)) return null;
+    return { x, y, angle, text, size, spacing, box, hidden: false };
+  }
+  /** Direction of a run at a point, turned so the words never read upside down. */
+  const along = (run: Pt[], i: number): { dir: Pt; angle: number } => {
+    const a = run[Math.max(0, i - 3)]!, b = run[Math.min(run.length - 1, i + 3)]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const dir: Pt = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+    let angle = (Math.atan2(dir[1], dir[0]) * 180) / Math.PI;
+    if (angle > 90) angle -= 180;
+    if (angle <= -90) angle += 180;
+    return { dir, angle };
+  };
+  const FRACTIONS = [0.5, 0.36, 0.64, 0.25, 0.75, 0.15, 0.85, 0.43, 0.57, 0.08, 0.92];
+  const terrainLabels: Layout["terrainLabels"] = [];
+  const nameRank = (s: TerrainShape) => (s.f.kind === "ridge" || s.f.kind === "high_ground" ? 0 : s.f.kind === "valley" || s.f.kind === "wood" ? 1 : 2);
+  for (const s of [...terrain].sort((a, b) => nameRank(a) - nameRank(b))) {
+    const name = s.f.name?.trim();
+    if (!name) continue;
+    // A place of the same name already says it.
+    const plain = (t: string) => t.toLowerCase().replace(/^the\s+/, "").trim();
+    if (visiblePlaces.some(({ p }) => plain(p.name) === plain(name))) continue;
+    const size = s.f.kind === "stream" || s.f.kind === "marsh" ? 1.85 : 2.1;
+    const spacing = s.area && s.f.kind !== "marsh" ? 0.18 : 0.06;
+    let found: GroundLabel | null = null;
+    let fallback: Pt = s.centre, fallbackAngle = 0;
+    if (s.area) {
+      const spots: Pt[] = [s.centre];
+      for (let y = s.box.y0 + 1.5; y < s.box.y1; y += 2.5) for (let x = s.box.x0 + 1.5; x < s.box.x1; x += 3) if (inside([x, y], s.dense)) spots.push([x, y]);
+      const d = (p: Pt) => Math.hypot(p[0] - s.centre[0], (p[1] - s.centre[1]) * 1.4);
+      spots.sort((a, b) => d(a) - d(b));
+      for (const [x, y] of spots) if ((found = ground(x, y, 0, name, size, spacing))) break;
+    } else {
+      const inBand = s.f.kind === "valley" && s.band >= 9;
+      const off = inBand ? s.band / 2 - size * 0.85 : s.reach + size * 0.8 + (s.f.kind === "valley" ? 1.4 : 0);
+      const mid = along(s.dense, Math.floor(s.dense.length / 2));
+      fallback = [s.centre[0] - mid.dir[1] * off, s.centre[1] + mid.dir[0] * off];
+      fallbackAngle = mid.angle;
+      search: for (const fr of FRACTIONS) {
+        const i = Math.round(fr * (s.dense.length - 1));
+        const p = s.dense[i]!;
+        const { dir, angle } = along(s.dense, i);
+        for (const side of [1, -1]) {
+          if ((found = ground(p[0] - dir[1] * off * side, p[1] + dir[0] * off * side, angle, name, size, spacing))) break search;
+        }
+      }
+    }
+    if (found) taken.push(found.box);
+    else if (!inFrame(fallback)) continue;
+    terrainLabels.push({ id: s.f.id, label: found ?? { x: fallback[0], y: fallback[1], angle: fallbackAngle, text: name, size, spacing, box: around(fallback[0], fallback[1], 1), hidden: true } });
+  }
+
+  // Which bank is which: one small word on each side of the main river.
+  const bankLabels: GroundLabel[] = [];
+  const mainRiver = view.map.rivers[0];
+  if (mainRiver && mainRiver.points.length >= 2) {
+    const run = spline(mainRiver.points.map(([x, y]) => project(x, y)), false, 10);
+    const a = run[0]!, b = run[run.length - 1]!;
+    const upright = Math.abs(b[1] - a[1]) >= Math.abs(b[0] - a[0]);
+    const floor = terrain.find((s) => s.f.kind === "valley")?.band ?? 3;
+    const size = 1.75, spacing = 0.3;
+    for (const side of [1, -1]) {
+      const text = upright ? (side > 0 ? "EAST BANK" : "WEST BANK") : side > 0 ? "SOUTH BANK" : "NORTH BANK";
+      const w = textWidth(text, size) + spacing * text.length;
+      for (const fr of [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78, 0.45, 0.55, 0.35, 0.65, 0.14, 0.86]) {
+        const p = run[Math.round(fr * (run.length - 1))]!;
+        if (!inFrame(p)) continue;
+        const gap = floor / 2 + 1.8;
+        const l = upright ? ground(p[0] + side * (gap + w / 2), p[1], 0, text, size, spacing) : ground(p[0], p[1] + side * (gap + size * 0.6), 0, text, size, spacing);
+        if (l) { taken.push(l.box); bankLabels.push(l); break; }
+      }
+    }
+  }
+
+  return { mode, W, H, scale, project, inFrame, items, places, off, drifts, riverLabels, notes, terrain, terrainLabels, bankLabels, north, here: hereView?.pt };
 }

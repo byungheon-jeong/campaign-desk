@@ -42,8 +42,8 @@ export type RunDeps = {
 
 /** Waits before the second and third attempt at a request that failed in transit. */
 export const BACKOFF_MS = [800, 2500];
-const CACHE = { anthropic: { cacheControl: { type: "ephemeral" } } };
-const JSON_ONLY_RULE =
+export const CACHE = { anthropic: { cacheControl: { type: "ephemeral" } } };
+export const JSON_ONLY_RULE =
   "Reply with one JSON object and nothing else: no introduction, no explanation, no code fence. Leave out optional keys you have no value for.";
 
 type Reply = { text: string; tokens: TokenCounts; cutOff: boolean };
@@ -53,11 +53,11 @@ export const CALL_TIMEOUT_MS = 4 * 60 * 1000;
 /** A request that ran out of time is sent again this many times, and no more: each one is long and is paid for. */
 export const TIMEOUT_RETRIES = 1;
 
-class Transient extends Error {}
-class TimedOut extends Error {}
+export class Transient extends Error {}
+export class TimedOut extends Error {}
 
 /** Runs `work` under one overall time limit. When the limit passes, the request is aborted and TimedOut is thrown. */
-async function withTimeLimit<T>(ms: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+export async function withTimeLimit<T>(ms: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const limit = new Promise<never>((_, reject) => {
@@ -76,7 +76,7 @@ async function withTimeLimit<T>(ms: number, work: (signal: AbortSignal) => Promi
   }
 }
 
-function timeText(ms: number): string {
+export function timeText(ms: number): string {
   if (ms >= 60_000) {
     const m = Math.round(ms / 60_000);
     return `${m} minute${m === 1 ? "" : "s"}`;
@@ -225,19 +225,24 @@ async function requestOnce<T>(call: RoleCall<T>, resolved: ResolvedModel, mode: 
     throw new Transient(`The model stopped without a usable reply${rawFinishReason ? ` (${rawFinishReason})` : ""}.`);
   }
 
+  const tokens = tokensOf(usage);
+  return { text, tokens, cutOff: finishReason === "length" };
+}
+
+/** The SDK's usage figures as the counts the price list works on. */
+export function tokensOf(usage: Awaited<ReturnType<typeof generateText>>["usage"]): TokenCounts {
   const cacheRead = usage.inputTokenDetails?.cacheReadTokens ?? 0;
   const cacheWrite = usage.inputTokenDetails?.cacheWriteTokens ?? 0;
-  const tokens: TokenCounts = {
+  return {
     inputTokens: usage.inputTokens ?? (usage.inputTokenDetails?.noCacheTokens ?? 0) + cacheRead + cacheWrite,
     outputTokens: usage.outputTokens ?? 0,
     cacheReadTokens: cacheRead,
     cacheWriteTokens: cacheWrite,
   };
-  return { text, tokens, cutOff: finishReason === "length" };
 }
 
 /** A 4xx that points at the request's shape rather than at the key, the quota or the model name. */
-function rejectsSchema(e: unknown): boolean {
+export function rejectsSchema(e: unknown): boolean {
   return APICallError.isInstance(e) && [400, 415, 422, 501].includes(e.statusCode ?? 0);
 }
 

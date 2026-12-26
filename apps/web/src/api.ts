@@ -1,15 +1,22 @@
 /** The one place the screen talks to the server. `?mock=1` swaps in the built-in mock. */
-import type { ModelRef, ProviderId, QAEntry, ServerEvent, Settings, SettingsPublic, StateResponse, TurnPublic } from "@desk/contracts";
+import type { MemoryEntry, ModelRef, ProviderId, QAEntry, ServerEvent, Settings, SettingsPublic, StateResponse, TurnPublic } from "@desk/contracts";
 import { createMockApi } from "./mock.ts";
 
 export interface Api {
   state(): Promise<StateResponse>;
-  ask(question: string, mode: "auto" | "reveal"): Promise<{ entry: QAEntry }>;
+  /** "research" looks the question up in real sources and may take a while. */
+  ask(question: string, mode: "auto" | "reveal" | "research"): Promise<{ entry: QAEntry }>;
   draft(text: string): Promise<StateResponse>;
   cancel(): Promise<StateResponse>;
   commit(revision: number): Promise<void>;
   retry(): Promise<void>;
   journal(): Promise<{ turns: TurnPublic[] }>;
+  /** Research notes. Spoilers come with their text withheld. */
+  notes(): Promise<{ notes: MemoryEntry[] }>;
+  /** The full text of a spoiler note, on the player's say-so. */
+  openNote(id: string): Promise<{ note: MemoryEntry }>;
+  /** The player's own record: chapters, turns and imported story. */
+  chronicle(q: string): Promise<{ entries: MemoryEntry[] }>;
   settings(): Promise<SettingsPublic>;
   saveSettings(s: Settings): Promise<SettingsPublic>;
   setKey(provider: ProviderId, key: string): Promise<SettingsPublic>;
@@ -53,6 +60,9 @@ export function createHttpApi(): Api {
     commit: async (revision) => void (await call("POST", "/api/orders/commit", { revision })),
     retry: async () => void (await call("POST", "/api/turn/retry")),
     journal: () => call("GET", "/api/journal"),
+    notes: () => call("GET", "/api/notes"),
+    openNote: (id) => call("POST", `/api/notes/${encodeURIComponent(id)}/open`),
+    chronicle: (q) => call("GET", `/api/chronicle?q=${encodeURIComponent(q)}`),
     settings: () => call("GET", "/api/settings"),
     saveSettings: (s) => call("PUT", "/api/settings", s),
     setKey: (provider, key) => call("PUT", "/api/keys", { provider, key }),

@@ -2,10 +2,13 @@ import { generateText, parsePartialJson } from "ai";
 import type { GameMaster, GameMasterConfig, ModelRef, RoleName } from "@desk/contracts";
 import { AgentError } from "./errors.js";
 import { createFakeGameMaster } from "./fake.js";
+import { buildSummariseCall, summariseSchema } from "./memory/summarise.js";
 import { resolveModel, type ResolvedModel } from "./models.js";
 import { askSchema, buildAskCall } from "./player/ask.js";
 import { buildInterpretCall, interpretSchema } from "./player/interpret.js";
 import { buildNarrateCall, narrateSchema, sceneSoFar } from "./player/narrate.js";
+import { runResearch, type ResearchDeps } from "./research/research.js";
+import type { FetchLike, LookupLike } from "./research/tools.js";
 import { describeFailure, runRole, type RunDeps } from "./run.js";
 import { buildRefereeCall, refereeSchema } from "./truth/referee.js";
 import { buildRevealCall, revealSchema } from "./truth/reveal.js";
@@ -17,6 +20,18 @@ export type Internals = {
   now?: () => number;
   /** The overall time limit for one request, in milliseconds. */
   timeoutMs?: number;
+  /** How the researcher's tools reach the web. Defaults to the global fetch. */
+  fetch?: FetchLike;
+  /** How host names are resolved before a page is opened. Defaults to the system resolver; null switches the check off. */
+  lookup?: LookupLike | null;
+};
+
+/** Which role's model a role borrows when none is chosen for it. */
+const FALLBACK: Partial<Record<RoleName, RoleName>> = { researcher: "ask", chronicler: "narrator" };
+
+const systemLookup: LookupLike = async (host) => {
+  const { lookup } = await import("node:dns/promises");
+  return (await lookup(host, { all: true })).map((a) => a.address);
 };
 
 export function createGameMasterWith(config: GameMasterConfig, internals: Internals = {}): GameMaster {
@@ -29,8 +44,20 @@ export function createGameMasterWith(config: GameMasterConfig, internals: Intern
     ...(internals.timeoutMs !== undefined ? { timeoutMs: internals.timeoutMs } : {}),
   };
 
+  const lookup = internals.lookup === null ? undefined : (internals.lookup ?? (internals.fetch ? undefined : systemLookup));
+  const researchDeps: ResearchDeps = {
+    resolve: (ref) => deps.resolve(ref, "researcher"),
+    sleep: deps.sleep,
+    now: deps.now,
+    fetch: internals.fetch ?? ((url, init) => fetch(url, init)),
+    ...(lookup ? { lookup } : {}),
+    noWebSearch: new Set(),
+    ...(internals.timeoutMs !== undefined ? { timeoutMs: internals.timeoutMs } : {}),
+  };
+
   function refFor(role: RoleName): ModelRef {
-    const ref = config.settings.roles[role];
+    const fallback = FALLBACK[role];
+    const ref = config.settings.roles[role] ?? (fallback ? config.settings.roles[fallback] : undefined);
     if (!ref) throw new AgentError({ stage: role, message: `No model is chosen for the ${role}. Pick one in Settings.`, retryable: false });
     return ref;
   }
@@ -83,6 +110,23 @@ export function createGameMasterWith(config: GameMasterConfig, internals: Intern
       const ref = refFor("reveal");
       if (ref.provider === "fake") return fake.reveal(input);
       return runRole({ role: "reveal", ref, schema: revealSchema, structured: "schema", ...buildRevealCall(input) }, deps);
+    },
+
+    async research(input) {
+      const ref = refFor("researcher");
+      if (ref.provider === "fake") return fake.research(input);
+      return runResearch(input, ref, researchDeps);
+    },
+
+    async summarise(input) {
+      const ref = refFor("chronicler");
+      if (ref.provider === "fake") return fake.summarise(input);
+      if (!input.entries.length) throw new AgentError({ stage: "chronicler", message: "There are no entries to fold into a chapter.", retryable: false });
+      const mixed = input.entries.find((e) => e.audience !== input.audience);
+      if (mixed) {
+        throw new AgentError({ stage: "chronicler", retryable: false, message: `The chronicler was handed an entry for the "${mixed.audience}" audience (${mixed.id}) in a batch for "${input.audience}". A chapter holds one audience only, so nothing was sent to the model.` });
+      }
+      return runRole({ role: "chronicler", ref, schema: summariseSchema, structured: "schema", ...buildSummariseCall(input) }, deps);
     },
   };
 }
