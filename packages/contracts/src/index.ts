@@ -234,6 +234,115 @@ export const Intent = z.object({
 });
 export type Intent = z.infer<typeof Intent>;
 
+/* ───────────── the wider pictures ─────────────
+ * Three levels, each its own sheet:
+ *   tactical    = the sketch map above: the ground the character stands on, under fog of war.
+ *   operational = `Theatre`: the campaign as a whole, armies and where they are heading. Drawn openly,
+ *                 as an informed officer would understand it; fog only on forces that bear on the
+ *                 character's present decisions.
+ *   strategic   = `Strategic`: the war and its politics, and how this timeline differs from real history.
+ * Both wider pictures hold only what the player may know. They are campaign content, kept up to date
+ * by the referee through effects, and they never carry hidden truth.
+ */
+export const GeoPoint = z.tuple([z.number(), z.number()]); // [longitude, latitude], degrees
+export type GeoPoint = z.infer<typeof GeoPoint>;
+
+export const GeoBounds = z.object({ west: z.number(), south: z.number(), east: z.number(), north: z.number() });
+export type GeoBounds = z.infer<typeof GeoBounds>;
+
+export const TheatreForce = z.object({
+  id: z.string(),
+  name: z.string(),
+  side: Side,
+  commander: z.string().optional(),
+  strengthText: z.string(), // "about 45,000"
+  lon: z.number(),
+  lat: z.number(),
+  stance: z.enum(["advancing", "retreating", "besieging", "besieged", "holding", "garrison", "forming", "raiding"]),
+  /** The line of its march or intended march, from where it stands onwards. Drawn as an arrow. */
+  heading: z.array(GeoPoint).default([]),
+  /** One or two plain sentences: what it is doing and why it matters. */
+  note: z.string(),
+  /**
+   * Tactical units this force stands for, when it bears on the character's present decisions.
+   * For such a force the view takes its certainty and age from the character's own beliefs
+   * about those units, so the operational sheet can never show more than the tactical one.
+   */
+  tacticalUnitIds: z.array(z.string()).default([]),
+  /** How sure the picture is. Open knowledge of the war is "certain" or "probable". */
+  certainty: Confidence.default("probable"),
+  /** Filled in by the view for forces tied to tactical units: "reported 8 hours ago by scouts". */
+  asOfText: z.string().optional(),
+});
+export type TheatreForce = z.infer<typeof TheatreForce>;
+
+export const Theatre = z.object({
+  title: z.string(),
+  asOf: GameTime,
+  caveat: z.string(),
+  bounds: GeoBounds,
+  /** Coastline and frontier as open or closed lines; rivers by name. Real geography. */
+  coast: z.array(z.array(GeoPoint)),
+  borders: z.array(z.object({ name: z.string(), points: z.array(GeoPoint) })).default([]),
+  rivers: z.array(z.object({ name: z.string(), points: z.array(GeoPoint) })).default([]),
+  /** Height of the ground over `bounds`, row by row from the north-west corner, metres; sea is 0 or below. */
+  relief: z.object({ cols: z.number().int(), rows: z.number().int(), heights: z.array(z.number()), credit: z.string() }).optional(),
+  /** Mountain ranges and regions, as labels. */
+  labels: z.array(z.object({ text: z.string(), lon: z.number(), lat: z.number(), kind: z.enum(["range", "region", "sea", "country"]) })).default([]),
+  places: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      lon: z.number(),
+      lat: z.number(),
+      kind: z.enum(["capital", "city", "fortress", "port", "town", "pass"]),
+      held: z.enum(["allied", "french", "neutral", "contested"]),
+      note: z.string().optional(),
+    }),
+  ),
+  roads: z.array(z.object({ name: z.string().optional(), points: z.array(GeoPoint) })).default([]),
+  forces: z.array(TheatreForce),
+  /** Where the tactical sheet lies on this one. */
+  focus: z.object({ lon: z.number(), lat: z.number(), label: z.string() }),
+});
+export type Theatre = z.infer<typeof Theatre>;
+
+export const Divergence = z.object({
+  id: z.string(),
+  /** "June 1806", "1808 to 1809". Free text, so ranges read naturally. */
+  when: z.string(),
+  /** For ordering: the first date it applies to. */
+  sortDate: GameTime,
+  topic: z.string(),
+  /** What really happened (OTL). Only up to the campaign's present date: no later history. */
+  otl: z.string(),
+  /** What happened in this timeline (ITTL). */
+  ittl: z.string(),
+  consequence: z.string().optional(),
+  /** settled = the player ruled it. played = a result he played on from. estimate = numbers are rough. */
+  basis: z.enum(["settled", "played", "estimate"]),
+});
+export type Divergence = z.infer<typeof Divergence>;
+
+export const Strategic = z.object({
+  asOf: GameTime,
+  headline: z.string(),
+  /** Short markdown: the state of the war as a well-informed person of the day would put it. */
+  summary: z.string(),
+  fronts: z.array(z.object({ id: z.string(), name: z.string(), situation: z.string(), tide: z.enum(["allied", "french", "even", "quiet"]) })),
+  /** The political picture, place by place: London, Paris, Lisbon, Cádiz and so on. */
+  politics: z.array(z.object({ id: z.string(), place: z.string(), title: z.string(), text: z.string() })),
+  /** The great powers and where each stands, for a small map of Europe. */
+  powers: z.array(z.object({ id: z.string(), name: z.string(), lon: z.number(), lat: z.number(), stance: z.enum(["french_empire", "french_ally", "at_war_with_france", "neutral", "occupied", "in_revolt"]), note: z.string() })),
+  /** Outline of Europe for that small map. Real geography. */
+  europe: z.object({ bounds: GeoBounds, coast: z.array(z.array(GeoPoint)) }).optional(),
+  /** How this timeline differs from real history, oldest first. Out-of-character knowledge, shown as such. */
+  divergences: z.array(Divergence),
+  /** What to watch next, as the character's circle would see it. */
+  watch: z.array(z.string()).default([]),
+});
+export type Strategic = z.infer<typeof Strategic>;
+
 /* ───────────── the world (hidden truth) ───────────── */
 
 export const World = z.object({
@@ -255,6 +364,10 @@ export const World = z.object({
   letters: z.array(Letter),
   intent: Intent,
   standingOrders: z.array(z.string()).default([]),
+  /** The operational picture. Player-safe by construction. */
+  theatre: Theatre.optional(),
+  /** The strategic picture. Player-safe by construction. */
+  strategic: Strategic.optional(),
   /** Player-safe background: who Charles is, the story so far in brief, the house rules of tone. */
   background: z.string(),
   /** Hidden background for the referee only. */
@@ -279,6 +392,13 @@ export const MapMarker = z.object({
   ageHours: z.number(),
   source: z.string(),
   confidence: Confidence,
+  /**
+   * How firmly the character holds this, for drawing the fog:
+   *   clear   = seen or certain, and fresh.
+   *   likely  = probable, or certain but ageing.
+   *   unknown = a guess, a rumour, stale, or lost.
+   */
+  tier: z.enum(["clear", "likely", "unknown"]).default("likely"),
   /** For stale markers: how far the subject could have moved since, in schematic units. */
   driftRadius: z.number().default(0),
 });
@@ -333,6 +453,25 @@ export const PlayerView = z.object({
   places: z.array(Place),
   routes: z.array(Route),
   markers: z.array(MapMarker),
+  /**
+   * Fog of war on the tactical sheet: the patches of ground the character has eyes on or fresh word of.
+   * Everything outside them is unwatched. Built by code from his own units and his beliefs.
+   */
+  sight: z
+    .array(
+      z.object({
+        x: z.number(),
+        y: z.number(),
+        radius: z.number(),
+        /** eyes = where he stands. own = his units elsewhere, by their last report. report = where something was seen. */
+        kind: z.enum(["eyes", "own", "report"]),
+        ageHours: z.number(),
+        source: z.string(),
+      }),
+    )
+    .default([]),
+  theatre: Theatre.optional(),
+  strategic: Strategic.optional(),
   background: z.string(),
 });
 export type PlayerView = z.infer<typeof PlayerView>;
@@ -424,6 +563,39 @@ export const Effect = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reveal_place"), placeId: z.string() }),
   z.object({ type: z.literal("reveal_route"), routeId: z.string() }),
   z.object({ type: z.literal("set_crossing"), routeId: z.string(), crossing: Crossing }),
+  /**
+   * The wider pictures change. All three are shown to the player, so they may hold only what the
+   * character's side would know by now (news travels), never hidden truth; not allowed in sealed checks.
+   */
+  z.object({
+    type: z.literal("update_theatre_force"),
+    forceId: z.string(),
+    /** Present with a new id to add a force; absent fields are left as they are. */
+    name: z.string().optional(),
+    side: Side.optional(),
+    commander: z.string().optional(),
+    strengthText: z.string().optional(),
+    lon: z.number().optional(),
+    lat: z.number().optional(),
+    stance: TheatreForce.shape.stance.optional(),
+    heading: z.array(GeoPoint).optional(),
+    note: z.string().optional(),
+    certainty: Confidence.optional(),
+    /** True to take the force off the sheet (destroyed, merged, gone from the theatre). */
+    remove: z.boolean().default(false),
+  }),
+  z.object({ type: z.literal("set_theatre_place"), placeId: z.string(), held: z.enum(["allied", "french", "neutral", "contested"]), note: z.string().optional() }),
+  z.object({
+    type: z.literal("update_strategic"),
+    headline: z.string().optional(),
+    summary: z.string().optional(),
+    /** Fronts and politics entries are replaced by id, or added when the id is new. */
+    fronts: z.array(Strategic.shape.fronts.element).default([]),
+    politics: z.array(Strategic.shape.politics.element).default([]),
+    watch: z.array(z.string()).optional(),
+  }),
+  /** Records a new difference from real history, or corrects one by id. */
+  z.object({ type: z.literal("note_divergence"), divergence: Divergence }),
 ]);
 export type Effect = z.infer<typeof Effect>;
 
