@@ -23,15 +23,6 @@ const W = 200;
 const doubtful = (f: Force) => !!f.asOfText || f.certainty === "guess" || f.certainty === "rumour";
 const MOVING: Array<Force["stance"]> = ["advancing", "retreating", "raiding"];
 
-function wrap(text: string, max: number): string[] {
-  const out: string[] = [];
-  let line = "";
-  for (const word of text.split(/\s+/)) {
-    if (line && (line + " " + word).length > max) { out.push(line); line = word; } else line = line ? `${line} ${word}` : word;
-  }
-  if (line) out.push(line);
-  return out.length > 2 ? [out[0]!, `${out[1]!.replace(/[.,;]?$/, "")}…`] : out;
-}
 
 function PlaceMark({ kind, held }: { kind: TPlace["kind"]; held: TPlace["held"] }) {
   const cls = `pm held-${held}`;
@@ -60,8 +51,129 @@ function PlaceMark({ kind, held }: { kind: TPlace["kind"]; held: TPlace["held"] 
 interface Arrow { id: string; shaft: string; head: string; ghost: boolean; stance: Force["stance"]; side: Force["side"]; pts: Pt[] }
 interface Placed { f: Force; p: Pt; c: Pt; ghost: boolean; lines: { text: string; size: number; cls: string }[]; tx: number; ty: number; anchor: "start" | "end" | "middle"; box: Box }
 
+const inside = (b: Theatre["bounds"], lon: number, lat: number) => lon >= b.west && lon <= b.east && lat >= b.south && lat <= b.north;
+
+/** The heights of one window of the sheet, drawn finer by sampling between the cells of the whole. */
+function cropRelief(r: NonNullable<Theatre["relief"]>, from: Theatre["bounds"], to: Theatre["bounds"], cols = 150, rows = 120): NonNullable<Theatre["relief"]> {
+  const heights: number[] = [];
+  const at = (c: number, w: number) => r.heights[Math.min(r.rows - 1, Math.max(0, w)) * r.cols + Math.min(r.cols - 1, Math.max(0, c))] ?? 0;
+  for (let j = 0; j < rows; j++) {
+    const lat = to.north - ((to.north - to.south) * j) / (rows - 1);
+    const y = ((from.north - lat) / (from.north - from.south)) * (r.rows - 1), y0 = Math.floor(y), fy = y - y0;
+    for (let i = 0; i < cols; i++) {
+      const lon = to.west + ((to.east - to.west) * i) / (cols - 1);
+      const x = ((lon - from.west) / (from.east - from.west)) * (r.cols - 1), x0 = Math.floor(x), fx = x - x0;
+      heights.push(Math.round((at(x0, y0) * (1 - fx) + at(x0 + 1, y0) * fx) * (1 - fy) + (at(x0, y0 + 1) * (1 - fx) + at(x0 + 1, y0 + 1) * fx) * fy));
+    }
+  }
+  return { cols, rows, heights, credit: r.credit };
+}
+
 export function Operational({ theatre, onTactical }: { theatre: Theatre; onTactical: () => void }) {
   const [sel, setSel] = useState<Sel>(null);
+  const inset = theatre.inset;
+  const whole = useMemo<Theatre>(() => (inset ? { ...theatre, forces: theatre.forces.filter((f) => f.scale !== "inset") } : theatre), [theatre, inset]);
+  const close = useMemo<Theatre | null>(() => {
+    if (!inset) return null;
+    const b = inset.bounds;
+    return {
+      ...theatre, title: inset.title, bounds: b,
+      forces: theatre.forces.filter((f) => f.scale !== "theatre" && inside(b, f.lon, f.lat)),
+      places: theatre.places.filter((p) => inside(b, p.lon, p.lat)),
+      labels: theatre.labels.filter((l) => l.kind === "range" && inside(b, l.lon, l.lat)),
+      relief: inset.relief ? { ...inset.relief, credit: theatre.relief?.credit ?? "" } : theatre.relief ? cropRelief(theatre.relief, theatre.bounds, b) : undefined,
+    };
+  }, [theatre, inset]);
+  const selForce = sel?.type === "force" ? theatre.forces.find((f) => f.id === sel.id) : undefined;
+  const selPlace = sel?.type === "place" ? theatre.places.find((p) => p.id === sel.id) : undefined;
+  const pick = (s: Sel) => (e: { stopPropagation(): void }) => { e.stopPropagation(); setSel(s); };
+  const anyGhost = theatre.forces.some(doubtful);
+  const stances = new Set(theatre.forces.map((f) => f.stance));
+
+  return (
+    <div className="op">
+      <div className="op-head">
+        <h2 className="sheet-title">{theatre.title}</h2>
+        <p className="quiet">As things stood on {gameTimeWords(theatre.asOf)}. {theatre.caveat}</p>
+      </div>
+      <div className="op-body">
+        <figure className="op-map">
+          <Sheet theatre={whole} sel={sel} setSel={setSel} onTactical={onTactical} frame={inset ? { bounds: inset.bounds, label: `Enlarged below: ${inset.title}` } : undefined} />
+          {close && (
+            <>
+              <h3 className="op-inset-title" id="op-inset">{inset!.title}</h3>
+              <Sheet theatre={close} sel={sel} setSel={setSel} onTactical={onTactical} close />
+            </>
+          )}
+          <figcaption className="op-foot">
+            <ul className="map-legend op-legend" aria-label="Key">
+              <li><svg viewBox="-4 -3 8 6"><rect className="lg own" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} /></svg>Allied</li>
+              <li><svg viewBox="-4 -3 8 6"><rect className="lg foe" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} /></svg>French</li>
+              {stances.has("advancing") && <li><svg viewBox="0 -3 16 6" className="op-arrow side-neutral st-advancing"><path className="oa-shaft" d="M 1 0 H 10" /><path className="oa-head" d="M 15 0 L 9.6 -2.9 L 10.4 0 L 9.6 2.9 Z" /></svg>Advancing</li>}
+              {stances.has("retreating") && <li><svg viewBox="0 -3 16 6" className="op-arrow side-neutral st-retreating"><path className="oa-shaft" d="M 1 0 H 10" /><path className="oa-head" d="M 15 0 L 9.6 -2.9 L 10.4 0 L 9.6 2.9 Z" /></svg>Retreating</li>}
+              {stances.has("raiding") && <li><svg viewBox="0 -3 16 6" className="op-arrow side-neutral st-raiding"><path className="oa-shaft" d="M 1 0 H 11" /><path className="oa-head" d="M 15 0 L 11.4 -1.9 L 12 0 L 11.4 1.9 Z" /></svg>Raiding</li>}
+              {stances.has("besieging") && <li><svg viewBox="-6 -6 12 12" className="op-sq"><circle className="op-siege side-neutral" r={4.3} /></svg>Besieging</li>}
+              {anyGhost && <li><svg viewBox="-4 -3 8 6" className="op-force side-neutral ghost"><rect className="of-block" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} /><text className="of-q" y={1.25} textAnchor="middle">?</text></svg>Less sure: click it to see how old the word is</li>}
+              <li className="legend-break" aria-hidden="true" />
+              {(["capital", "city", "fortress", "port", "town", "pass"] as const).filter((k) => theatre.places.some((p) => p.kind === k)).map((k) => (
+                <li key={k}><svg viewBox="-3 -3 6 6" className="op-sq op-place"><PlaceMark kind={k} held="neutral" /></svg>{KIND_WORDS[k]}</li>
+              ))}
+              <li><svg viewBox="-3 -3 6 6" className="op-sq op-place"><circle className="pm held-allied" r={1.8} /></svg><svg viewBox="-3 -3 6 6" className="op-sq op-place"><circle className="pm held-french" r={1.8} /></svg>Who holds it</li>
+              <li><svg viewBox="-6 -4 12 8"><rect className="of-frame" x={-5} y={-3} width={10} height={6} rx={0.6} /></svg>The tactical sheet</li>
+            </ul>
+            {theatre.relief?.credit && <span className="op-credit">{theatre.relief.credit}</span>}
+          </figcaption>
+        </figure>
+
+        <aside className="op-side">
+          <div className="op-info" aria-live="polite">
+            {selForce && (
+              <>
+                <strong className={`side-${selForce.side} of-info-name`}>{selForce.name}</strong> <span className="tag">{STANCE_WORDS[selForce.stance]}</span>
+                <div>{[selForce.commander, selForce.strengthText].filter(Boolean).join(", ")}.</div>
+                <p>{selForce.note}</p>
+                {doubtful(selForce) && <p className="asof">{selForce.asOfText ? `${selForce.asOfText.replace(/[.\s]+$/, "")}.` : `Not sure: ${selForce.certainty}.`}{selForce.tacticalUnitIds.length > 0 ? " The tactical sheet shows what he knows of it." : ""}</p>}
+              </>
+            )}
+            {selPlace && (
+              <>
+                <strong>{selPlace.name}</strong> <span className="tag">{KIND_WORDS[selPlace.kind]}</span>
+                <div>{HELD_WORDS[selPlace.held]}.</div>
+                {selPlace.note && <p>{selPlace.note}</p>}
+              </>
+            )}
+            {!sel && <span className="quiet">Click an army or a place to read about it. The frame marks the ground of the tactical sheet.</span>}
+          </div>
+          {(["allied", "french", "neutral"] as const).map((side) => {
+            const fs = theatre.forces.filter((f) => f.side === side);
+            if (!fs.length) return null;
+            return (
+              <section key={side} className={`op-list side-${side}`}>
+                <h3>{SIDE_WORDS[side]}</h3>
+                <ul>
+                  {fs.map((f) => (
+                    <li key={f.id}>
+                      <button type="button" className={doubtful(f) ? "ghost" : ""} aria-pressed={sel?.type === "force" && sel.id === f.id} onClick={pick({ type: "force", id: f.id })}>
+                        <span className="ol-name">{f.name}</span>
+                        <span className="ol-what">{STANCE_WORDS[f.stance]} · {f.strengthText}</span>
+                        {doubtful(f) && <span className="ol-asof">{f.asOfText ?? `Not sure: ${f.certainty}`}</span>}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+interface SheetProps { theatre: Theatre; sel: Sel; setSel: (s: Sel) => void; onTactical: () => void; close?: boolean; frame?: { bounds: Theatre["bounds"]; label: string } }
+
+/** One drawing of the sheet: the whole of it, or the enlarged window. */
+function Sheet({ theatre, sel, setSel, onTactical, close = false, frame }: SheetProps) {
   const theme = useTheme();
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
   const proj = useMemo(() => projection(theatre.bounds, W), [theatre.bounds]);
@@ -131,11 +243,14 @@ export function Operational({ theatre, onTactical }: { theatre: Theatre; onTacti
 
     for (const { pl, p } of placePts) taken.push({ key: `place:${pl.id}`, box: around(p[0], p[1], 1.9, 1.9) });
     const focus = to(theatre.focus.lon, theatre.focus.lat);
-    const focusBox = around(focus[0], focus[1], 4, 3.2);
-    taken.push({ key: "focus", box: focusBox });
+    // On the whole sheet the frame is the enlarged window; on the enlarged one it is the tactical sheet at its true size.
+    const tacticalHalf = 12.5 / proj.milesPerUnit;
+    const fa = frame ? to(frame.bounds.west, frame.bounds.north) : null, fb = frame ? to(frame.bounds.east, frame.bounds.south) : null;
+    const focusBox: Box = fa && fb ? { x0: fa[0], y0: fa[1], x1: fb[0], y1: fb[1] } : close ? around(focus[0], focus[1], tacticalHalf, tacticalHalf) : around(focus[0], focus[1], 4, 3.2);
+    if (!frame && !close) taken.push({ key: "focus", box: focusBox });
 
     /* focus label */
-    const fl = `Tactical sheet: ${theatre.focus.label}`;
+    const fl = frame ? frame.label : `Tactical sheet: ${theatre.focus.label}`;
     const fw = textWidth(fl, 2.1, true);
     const focusTries: Box[] = [
       { x0: focusBox.x0, y0: focusBox.y0 - 3, x1: focusBox.x0 + fw, y1: focusBox.y0 - 0.3 },
@@ -157,7 +272,6 @@ export function Operational({ theatre, onTactical }: { theatre: Theatre; onTacti
       const lines: Placed["lines"] = [{ text: f.name, size: 2.75, cls: "of-name" }];
       if (second.length <= 38 || !f.commander) lines.push({ text: second, size: 2.15, cls: "of-sub" });
       else lines.push({ text: f.commander, size: 2.15, cls: "of-sub" }, { text: f.strengthText, size: 2.15, cls: "of-sub" });
-      if (ghost) for (const l of wrap(f.asOfText ?? `Not sure: ${f.certainty}`, 40)) lines.push({ text: l, size: 1.95, cls: "of-asof" });
       const tw = Math.max(...lines.map((l) => textWidth(l.text, l.size, l.cls === "of-name"))), th = lines.reduce((s, l) => s + l.size * 1.18, 0);
       let best: Placed | null = null;
       const key = `force:${f.id}`;
@@ -241,25 +355,19 @@ export function Operational({ theatre, onTactical }: { theatre: Theatre; onTacti
     });
 
     return { arrows, sieges, forces, places, focus, focusBox, focusLabel, fl, rivers, labels };
-  }, [theatre, proj]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [theatre, proj, close, frame?.label]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const selForce = sel?.type === "force" ? theatre.forces.find((f) => f.id === sel.id) : undefined;
-  const selPlace = sel?.type === "place" ? theatre.places.find((p) => p.id === sel.id) : undefined;
   const pick = (s: Sel) => (e: { stopPropagation(): void }) => { e.stopPropagation(); setSel(s); };
   const keyPick = (s: Sel) => (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSel(s); } };
-  const hundred = 100 / proj.milesPerUnit;
-  const anyGhost = theatre.forces.some(doubtful);
-  const stances = new Set(theatre.forces.map((f) => f.stance));
+  const bar = close ? 10 : 100, hundred = bar / proj.milesPerUnit;
+  const goFrame = (e: { stopPropagation(): void }) => {
+    e.stopPropagation();
+    if (frame) document.getElementById("op-inset")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    else onTactical();
+  };
 
   return (
-    <div className="op">
-      <div className="op-head">
-        <h2 className="sheet-title">{theatre.title}</h2>
-        <p className="quiet">As things stood on {gameTimeWords(theatre.asOf)}. {theatre.caveat}</p>
-      </div>
-      <div className="op-body">
-        <figure className="op-map">
-          <svg viewBox={`0 0 ${W} ${H.toFixed(2)}`} role="img" aria-label={`${theatre.title}. ${theatre.caveat}`} onClick={() => setSel(null)}>
+          <svg className={close ? "op-close" : "op-whole"} viewBox={`0 0 ${W} ${H.toFixed(2)}`} role="img" aria-label={`${theatre.title}. ${theatre.caveat}`} onClick={() => setSel(null)}>
             <defs>
               <clipPath id={`land${uid}`}><path d={landPath} /></clipPath>
               <clipPath id={`sheet${uid}`}><rect x={0} y={0} width={W} height={H} /></clipPath>
@@ -313,9 +421,9 @@ export function Operational({ theatre, onTactical }: { theatre: Theatre; onTacti
                 );
               })}
 
-              <g className="op-focus" tabIndex={0} role="button" aria-label={`${lay.fl}. Go back to the tactical sheet.`} onClick={(e) => { e.stopPropagation(); onTactical(); }}
-                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onTactical(); } }}>
-                <title>The ground of the tactical sheet. Click to go back to it.</title>
+              <g className="op-focus" tabIndex={0} role="button" aria-label={frame ? `${lay.fl}.` : `${lay.fl}. Go back to the tactical sheet.`} onClick={goFrame}
+                 onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); goFrame(e); } }}>
+                <title>{frame ? "This ground is drawn larger below, with each corps." : "The ground of the tactical sheet. Click to go back to it."}</title>
                 <rect className="of-frame" x={lay.focusBox.x0} y={lay.focusBox.y0} width={lay.focusBox.x1 - lay.focusBox.x0} height={lay.focusBox.y1 - lay.focusBox.y0} rx={0.6} />
                 <rect className="hit" x={lay.focusLabel.x0} y={lay.focusLabel.y0} width={lay.focusLabel.x1 - lay.focusLabel.x0} height={lay.focusLabel.y1 - lay.focusLabel.y0} />
                 <text className="of-label" x={lay.focusLabel.x0} y={lay.focusLabel.y1 - 0.75}>{lay.fl}</text>
@@ -350,74 +458,12 @@ export function Operational({ theatre, onTactical }: { theatre: Theatre; onTacti
                 {hundred > 6 && hundred < 80 && (
                   <g transform={`translate(5 ${(H - 5).toFixed(2)})`} className="op-scale">
                     <path d={`M 0 -1.2 V 0 H ${hundred.toFixed(2)} V -1.2 M ${(hundred / 2).toFixed(2)} 0 V -0.8`} />
-                    <text x={hundred + 1.2} y={0.3}>100 miles</text>
+                    <text x={hundred + 1.2} y={0.3}>{bar} miles</text>
                   </g>
                 )}
               </g>
             </g>
             <rect className="op-frame" x={0.15} y={0.15} width={W - 0.3} height={H - 0.3} />
           </svg>
-          <figcaption className="op-foot">
-            <ul className="map-legend op-legend" aria-label="Key">
-              <li><svg viewBox="-4 -3 8 6"><rect className="lg own" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} /></svg>Allied</li>
-              <li><svg viewBox="-4 -3 8 6"><rect className="lg foe" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} /></svg>French</li>
-              {stances.has("advancing") && <li><svg viewBox="0 -3 16 6" className="op-arrow side-neutral st-advancing"><path className="oa-shaft" d="M 1 0 H 10" /><path className="oa-head" d="M 15 0 L 9.6 -2.9 L 10.4 0 L 9.6 2.9 Z" /></svg>Advancing</li>}
-              {stances.has("retreating") && <li><svg viewBox="0 -3 16 6" className="op-arrow side-neutral st-retreating"><path className="oa-shaft" d="M 1 0 H 10" /><path className="oa-head" d="M 15 0 L 9.6 -2.9 L 10.4 0 L 9.6 2.9 Z" /></svg>Retreating</li>}
-              {stances.has("raiding") && <li><svg viewBox="0 -3 16 6" className="op-arrow side-neutral st-raiding"><path className="oa-shaft" d="M 1 0 H 11" /><path className="oa-head" d="M 15 0 L 11.4 -1.9 L 12 0 L 11.4 1.9 Z" /></svg>Raiding</li>}
-              {stances.has("besieging") && <li><svg viewBox="-6 -6 12 12" className="op-sq"><circle className="op-siege side-neutral" r={4.3} /></svg>Besieging</li>}
-              {anyGhost && <li><svg viewBox="-4 -3 8 6" className="op-force side-neutral ghost"><rect className="of-block" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} /><text className="of-q" y={1.25} textAnchor="middle">?</text></svg>Less sure, with how old the word is</li>}
-              <li className="legend-break" aria-hidden="true" />
-              {(["capital", "city", "fortress", "port", "town", "pass"] as const).filter((k) => theatre.places.some((p) => p.kind === k)).map((k) => (
-                <li key={k}><svg viewBox="-3 -3 6 6" className="op-sq op-place"><PlaceMark kind={k} held="neutral" /></svg>{KIND_WORDS[k]}</li>
-              ))}
-              <li><svg viewBox="-3 -3 6 6" className="op-sq op-place"><circle className="pm held-allied" r={1.8} /></svg><svg viewBox="-3 -3 6 6" className="op-sq op-place"><circle className="pm held-french" r={1.8} /></svg>Who holds it</li>
-              <li><svg viewBox="-6 -4 12 8"><rect className="of-frame" x={-5} y={-3} width={10} height={6} rx={0.6} /></svg>The tactical sheet</li>
-            </ul>
-            {theatre.relief?.credit && <span className="op-credit">{theatre.relief.credit}</span>}
-          </figcaption>
-        </figure>
-
-        <aside className="op-side">
-          <div className="op-info" aria-live="polite">
-            {selForce && (
-              <>
-                <strong className={`side-${selForce.side} of-info-name`}>{selForce.name}</strong> <span className="tag">{STANCE_WORDS[selForce.stance]}</span>
-                <div>{[selForce.commander, selForce.strengthText].filter(Boolean).join(", ")}.</div>
-                <p>{selForce.note}</p>
-                {doubtful(selForce) && <p className="asof">{selForce.asOfText ? `${selForce.asOfText.replace(/[.\s]+$/, "")}.` : `Not sure: ${selForce.certainty}.`}{selForce.tacticalUnitIds.length > 0 ? " The tactical sheet shows what he knows of it." : ""}</p>}
-              </>
-            )}
-            {selPlace && (
-              <>
-                <strong>{selPlace.name}</strong> <span className="tag">{KIND_WORDS[selPlace.kind]}</span>
-                <div>{HELD_WORDS[selPlace.held]}.</div>
-                {selPlace.note && <p>{selPlace.note}</p>}
-              </>
-            )}
-            {!sel && <span className="quiet">Click an army or a place to read about it. The frame marks the ground of the tactical sheet.</span>}
-          </div>
-          {(["allied", "french", "neutral"] as const).map((side) => {
-            const fs = theatre.forces.filter((f) => f.side === side);
-            if (!fs.length) return null;
-            return (
-              <section key={side} className={`op-list side-${side}`}>
-                <h3>{SIDE_WORDS[side]}</h3>
-                <ul>
-                  {fs.map((f) => (
-                    <li key={f.id}>
-                      <button type="button" className={doubtful(f) ? "ghost" : ""} aria-pressed={sel?.type === "force" && sel.id === f.id} onClick={pick({ type: "force", id: f.id })}>
-                        <span className="ol-name">{f.name}</span>
-                        <span className="ol-what">{STANCE_WORDS[f.stance]} · {f.strengthText}</span>
-                        {doubtful(f) && <span className="ol-asof">{f.asOfText ?? `Not sure: ${f.certainty}`}</span>}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
-        </aside>
-      </div>
-    </div>
   );
 }

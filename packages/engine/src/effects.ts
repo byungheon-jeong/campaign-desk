@@ -607,6 +607,7 @@ export function applyEffect(w: World, e: Effect, ctx: Ctx): string[] {
         if (errs.length) return errs;
         const f: TheatreForce = {
           id: e.forceId,
+          scale: "both",
           name: e.name!,
           side: e.side!,
           ...(e.commander !== undefined ? { commander: e.commander } : {}),

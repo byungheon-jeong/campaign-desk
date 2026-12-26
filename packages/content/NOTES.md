@@ -309,7 +309,7 @@ river loop or at a stream's mouth may lie up to 3 m below the reach beside it.
 
 The operational and strategic sheets as they stand at 15:00 on 27 March 1811. The tests read this line:
 
-PICTURES: places=38 forces=22 divergences=33
+PICTURES: places=38 forces=23 divergences=33
 
 **Where things are.** `src/theatre/theatre.ts` (places, roads, labels, forces), `strategic.ts` (fronts, politics,
 powers, watch), `divergences.ts` (the list of differences from real history), and two generated files,

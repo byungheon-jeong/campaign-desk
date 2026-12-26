@@ -697,3 +697,12 @@ tr.fail .mark { color: var(--fail); }
 .tag.basis-played { border-color: var(--pass); color: var(--pass); }
 .tag.basis-estimate { border-style: dashed; }
 .dv-key { margin-top: 0.4rem; font-size: 0.78rem; }
+
+/* The operational sheet's enlarged window. */
+.op-inset-title { margin: 14px 0 6px; font-size: 0.95rem; font-weight: 700; color: var(--ink-2); }
+.op-map svg.op-whole .of-frame { fill-opacity: 0.06; stroke-dasharray: 1.6 1; }
+.op-map svg.op-close .of-frame { fill-opacity: 0.04; stroke-dasharray: 2.4 1.6; }
+.oa-shaft { stroke-width: 2.4; }
+.oa-case { stroke-width: 3.8; }
+.op-foot { flex-direction: column; gap: 0.2rem; }
+.op-credit { white-space: normal; }

@@ -41,6 +41,14 @@ Keys go into the macOS Keychain, never into the campaign file.
    written, so a failure or a restart never throws them again.
 5. **Report**, and the next situation.
 
+## The three sheets
+
+- **Tactical**: the ground in front of the character, with fog of war. Each mark is clear (under his eye or freshly seen), very likely (reported and still fresh), or unknown (stale, lost or guessed). Ground no one of his is watching is veiled.
+- **Operational**: the whole theatre on real geography, drawn openly, with march arrows and an enlarged window on the crowded part. Only forces tied to the tactical sheet take their doubt from what the character knows.
+- **Strategic**: the war and its politics, and a running list of where this timeline has left real history.
+
+The referee moves all three through effects, so they stay in step with play. Coast, rivers and frontiers are made with Natural Earth (public domain). Relief is from the Copernicus DEM GLO-90 (credit shown under the map). `packages/content/scripts/build-theatre.ts` rebuilds both.
+
 ## Memory and research
 
 - **Long memory.** Every turn files two records, written by code: the player's (his order, what he

@@ -155,7 +155,8 @@ describe("the operational picture", () => {
     expect(end("reynier")).toEqual(placeAt("ciudad-rodrigo"));
     expect(end("junot")).toEqual(placeAt("ciudad-rodrigo"));
     expect(end("ney")).toEqual(placeAt("sabugal"));
-    expect(end("wellington")).toEqual(placeAt("sabugal"));
+    expect(end("wellington")).toEqual(placeAt("alfaiates"));
+    expect(end("massena-army")).toEqual(placeAt("ciudad-rodrigo"));
     expect(end("beresford")).toEqual(placeAt("badajoz"));
     // The focus is the ground of the tactical sheet, by Sabugal.
     expect(Math.hypot(theatre.focus.lon - placeAt("sabugal")[0], theatre.focus.lat - placeAt("sabugal")[1])).toBeLessThan(0.1);

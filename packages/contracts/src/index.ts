@@ -274,12 +274,12 @@ export const TheatreForce = z.object({
   /** Filled in by the view for forces tied to tactical units: "reported 8 hours ago by scouts". */
   asOfText: z.string().optional(),
   /**
-   * theatre = drawn on the whole sheet: an army or independent corps, with a heading long enough to
-   *           read at that scale (where it is going or means to go: tens of miles, to a named place).
-   * inset   = too close to its neighbours to read on the whole sheet (the corps of one army, the
-   *           character's own brigade); drawn only in the enlarged inset.
+   * both    = drawn on the whole sheet and, if it lies inside it, on the enlarged inset.
+   * theatre = whole sheet only: an army drawn as one block there while its corps are drawn in the inset.
+   * inset   = inset only: too close to its neighbours to read on the whole sheet (the corps of one
+   *           army, the character's own brigade, a garrison beside a field force).
    */
-  scale: z.enum(["theatre", "inset"]).default("theatre"),
+  scale: z.enum(["both", "theatre", "inset"]).default("both"),
 });
 export type TheatreForce = z.infer<typeof TheatreForce>;
 
@@ -312,7 +312,12 @@ export const Theatre = z.object({
   /** Where the tactical sheet lies on this one. */
   focus: z.object({ lon: z.number(), lat: z.number(), label: z.string() }),
   /** An enlarged window on the crowded part of the sheet, where "inset" forces are drawn. */
-  inset: z.object({ title: z.string(), bounds: GeoBounds }).optional(),
+  inset: z.object({
+    title: z.string(),
+    bounds: GeoBounds,
+    /** Finer heights over the inset's own bounds, in the same form as the sheet's relief. */
+    relief: z.object({ cols: z.number().int(), rows: z.number().int(), heights: z.array(z.number()) }).optional(),
+  }).optional(),
 });
 export type Theatre = z.infer<typeof Theatre>;
 

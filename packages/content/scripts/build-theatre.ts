@@ -37,7 +37,10 @@ interface Bounds { west: number; south: number; east: number; north: number }
 export const THEATRE_BOUNDS: Bounds = { west: -10, south: 35.8, east: 0.5, north: 44 };
 /** The small map of Europe on the strategic sheet. */
 export const EUROPE_BOUNDS: Bounds = { west: -12, south: 34, east: 45, north: 62 };
+/** The enlarged window on the operational sheet: the frontier from Guarda to Ciudad Rodrigo. */
+export const INSET_BOUNDS: Bounds = { west: -7.45, south: 40.2, east: -6.45, north: 40.8 };
 const GRID = { cols: 160, rows: 160 };
+const INSET_GRID = { cols: 150, rows: 118 };
 
 const NE = "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/";
 const DEM = "https://copernicus-dem-90m.s3.amazonaws.com/";
@@ -332,7 +335,7 @@ class Ground {
 }
 
 /** Mean height of each cell, row by row from the north-west corner. Sea is 0; land is at least 1. */
-function heightGrid(g: Ground, b: Bounds): number[] {
+function heightGrid(g: Ground, b: Bounds, GRID = { cols: 160, rows: 160 }): number[] {
   const out: number[] = [];
   const dx = (b.east - b.west) / GRID.cols, dy = (b.north - b.south) / GRID.rows;
   const N = 6; // samples each way inside a cell
@@ -446,6 +449,7 @@ async function main() {
   const ground = new Ground();
   await ground.load(b);
   const heights = heightGrid(ground, b);
+  const insetHeights = heightGrid(ground, INSET_BOUNDS, INSET_GRID);
 
   // [longitude, latitude] of known points, source first.
   const coa = traceRiver(ground, [-6.885, 40.283], [-7.11, 41.08]); // Fóios to the Douro below Vila Nova de Foz Côa
@@ -485,6 +489,11 @@ export const RELIEF_COLS = ${GRID.cols};
 export const RELIEF_ROWS = ${GRID.rows};
 export const RELIEF_CREDIT = ${ts("Relief: Copernicus DEM GLO-90, © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018, provided under COPERNICUS by the European Union and ESA; all rights reserved. Coast, rivers and frontiers: made with Natural Earth (public domain). The Côa and the Águeda are traced from the DEM.")};
 export const RELIEF_HEIGHTS: number[] = ${ts(heights)};
+// The same, finer, over the enlarged window of the operational sheet.
+export const INSET_BOUNDS = ${ts(INSET_BOUNDS)};
+export const INSET_COLS = ${INSET_GRID.cols};
+export const INSET_ROWS = ${INSET_GRID.rows};
+export const INSET_HEIGHTS: number[] = ${ts(insetHeights)};
 `,
   );
   console.log(`written to ${OUT}`);

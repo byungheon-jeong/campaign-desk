@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { Theatre } from "@desk/contracts";
 import { THEATRE_BOUNDS, THEATRE_BORDERS, THEATRE_COAST, THEATRE_RIVERS } from "./geo.generated";
-import { RELIEF_COLS, RELIEF_CREDIT, RELIEF_HEIGHTS, RELIEF_ROWS } from "./relief.generated";
+import { INSET_BOUNDS, INSET_COLS, INSET_HEIGHTS, INSET_ROWS, RELIEF_COLS, RELIEF_CREDIT, RELIEF_HEIGHTS, RELIEF_ROWS } from "./relief.generated";
 
 /**
  * The operational picture: the Peninsula as an informed Allied officer would understand it at 15:00 on
@@ -133,36 +133,42 @@ const forces: TheatreInput["forces"] = [
   // ── the Côa: these bear on the decision, so the view takes their certainty from Charles's own beliefs ──
   {
     id: "wellington", name: "Wellington's army", side: "allied", commander: "Viscount Wellington",
-    strengthText: "about 14,000 up; 38,000 by the 28th", lon: -7.19, lat: 40.345, stance: "advancing", heading: [SABUGAL],
+    strengthText: "about 14,000 up; 38,000 by the 28th", lon: -7.19, lat: 40.345, stance: "advancing", heading: [SABUGAL, at("alfaiates")],
     note: "West of the Côa, closing up. He means to strike Reynier at Sabugal on the 28th if Reynier stays and there is a ford for infantry. He wants the French out of Portugal cheaply, so that he can turn south to Badajoz.",
     tacticalUnitIds: ["wellington-advance", "wellington-main"], certainty: "certain",
   },
   {
-    id: "manners-brigade", name: "Manners's Brigade", side: "allied", commander: "Lord Charles Manners",
+    scale: "theatre", id: "massena-army", name: "Masséna's Army of Portugal", side: "french", commander: "Marshal Masséna",
+    strengthText: "about 34,000 in three corps", lon: SABUGAL[0], lat: SABUGAL[1], stance: "retreating", heading: HOME,
+    note: "Reynier, Junot and Ney with the cavalry, guns and train, strung out about Sabugal on the way back to Spain. It marched south for Coria in March, starved, and turned back. Its road home is by Alfaiates to Ciudad Rodrigo. The frontier sheet shows each corps.",
+    certainty: "probable",
+  },
+  {
+    scale: "inset", id: "manners-brigade", name: "Manners's Brigade", side: "allied", commander: "Lord Charles Manners",
     strengthText: "1,120 and four guns", lon: -7.066, lat: 40.326, stance: "holding",
     note: "Hidden in an oak wood on the east bank, three miles south of Sabugal, between two French corps with a high river behind it. The only Allied force on that bank.",
     certainty: "certain",
   },
   {
-    id: "sanchez", name: "Sánchez's lancers", side: "allied", commander: "Don Julián Sánchez",
+    scale: "inset", id: "sanchez", name: "Sánchez's lancers", side: "allied", commander: "Don Julián Sánchez",
     strengthText: "about 480", lon: -6.965, lat: 40.365, stance: "raiding",
     note: "On the hill tracks between Junot and Alfaiates. He stopped seven couriers on the 25th and 26th and has let them ride since.",
     tacticalUnitIds: ["sanchez-lancers"], certainty: "probable",
   },
   {
-    id: "reynier", name: "Reynier's corps", side: "french", commander: "General Reynier",
+    scale: "inset", id: "reynier", name: "Reynier's corps", side: "french", commander: "General Reynier",
     strengthText: "about 9,500", lon: SABUGAL[0], lat: SABUGAL[1], stance: "holding", heading: HOME,
     note: "Halted at Sabugal since the 22nd, holding the bridge over the Côa. It led the march south and the march back. Its way home is by Alfaiates.",
     tacticalUnitIds: ["reynier"], certainty: "certain",
   },
   {
-    id: "junot", name: "Junot's corps", side: "french", commander: "General Junot",
+    scale: "inset", id: "junot", name: "Junot's corps", side: "french", commander: "General Junot",
     strengthText: "about 7,000", lon: -7.008, lat: 40.336, stance: "retreating", heading: HOME,
     note: "Five miles south-east of Sabugal, already beyond Reynier. Lost in the rain on the 23rd and found by its fires on the night of the 25th. What state its men are in is not known.",
     tacticalUnitIds: ["junot"], certainty: "probable",
   },
   {
-    id: "ney", name: "Ney's corps", side: "french", commander: "Marshal Ney",
+    scale: "inset", id: "ney", name: "Ney's corps", side: "french", commander: "Marshal Ney",
     strengthText: "about 13,000", lon: -7.21, lat: 40.47, stance: "retreating", heading: [SABUGAL],
     note: "The rearguard, a day's march north-west of Sabugal by the last word. It has to come through Sabugal to get home.",
     tacticalUnitIds: ["ney"], certainty: "probable",
@@ -174,26 +180,26 @@ const forces: TheatreInput["forces"] = [
     tacticalUnitIds: ["drouet"], certainty: "probable",
   },
   {
-    id: "massena-train", name: "Masséna's cavalry, guns and train", side: "french", commander: "Marshal Masséna",
+    scale: "inset", id: "massena-train", name: "Masséna's cavalry, guns and train", side: "french", commander: "Marshal Masséna",
     strengthText: "about 4,600 when last counted", lon: -7.155, lat: 40.415, stance: "retreating", heading: [SABUGAL],
     note: "Last counted on 11 March, strung along the column. Nobody on the Allied side has placed it since, or the Marshal himself: it is drawn on the road only because it must be somewhere on it.",
     certainty: "guess",
   },
   {
-    id: "gata-bands", name: "The bands of the Sierra de Gata", side: "allied",
+    scale: "inset", id: "gata-bands", name: "The bands of the Sierra de Gata", side: "allied",
     strengthText: "about 200", lon: -6.62, lat: 40.262, stance: "raiding",
     note: "Three band leaders who joined Sánchez for the raid of 18 March and blocked the mountain road towards Coria.",
     certainty: "probable",
   },
   // ── the fortresses ──
   {
-    id: "almeida-garrison", name: "French garrison of Almeida", side: "french",
+    scale: "inset", id: "almeida-garrison", name: "French garrison of Almeida", side: "french",
     strengthText: "about 1,300", lon: -6.906, lat: 40.726, stance: "garrison",
     note: "Shut in once Masséna is over the frontier. Charles has twice failed to learn how much food it holds.",
     certainty: "probable",
   },
   {
-    id: "rodrigo-garrison", name: "French garrison of Ciudad Rodrigo", side: "french",
+    scale: "inset", id: "rodrigo-garrison", name: "French garrison of Ciudad Rodrigo", side: "french",
     strengthText: "strength not known", lon: -6.533, lat: 40.599, stance: "garrison",
     note: "Masséna's base and bakery. The convoy taken at Alfaiates on the 19th came from here.",
     certainty: "probable",
@@ -226,7 +232,7 @@ const forces: TheatreInput["forces"] = [
   // ── the south ──
   {
     id: "beresford", name: "Beresford's corps", side: "allied", commander: "Marshal Beresford",
-    strengthText: "about 18,000", lon: -7.431, lat: 39.297, stance: "forming", heading: [at("elvas"), at("badajoz")],
+    strengthText: "about 18,000", lon: -7.431, lat: 39.297, stance: "advancing", heading: [at("elvas"), at("badajoz")],
     note: "Sent south to take Badajoz back. Where it stands today is not known on the Côa; it is drawn on its road. Wellington means to follow as soon as Masséna is out of Portugal.",
     certainty: "probable",
   },
@@ -284,4 +290,5 @@ export const rawTheatre: TheatreInput = {
   roads,
   forces,
   focus: { lon: -7.07, lat: 40.335, label: "The Côa above Sabugal: the ground of the tactical sheet" },
+  inset: { title: "The frontier: Guarda to Ciudad Rodrigo", bounds: INSET_BOUNDS, relief: { cols: INSET_COLS, rows: INSET_ROWS, heights: INSET_HEIGHTS } },
 };
