@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { PlayerDigest, PublicRolls, QAEntry, ServerEvent, SettingsPublic, StateResponse } from "@desk/contracts";
+import type { Api } from "./api.ts";
+import { isMock } from "./api.ts";
+import { daylightWords } from "./words.ts";
+import { MapSketch } from "./components/MapSketch.tsx";
+import { ForceTable, IntentCard } from "./components/Force.tsx";
+import { SituationPanel } from "./components/Situation.tsx";
+import { AskThread, OrderBox, ReadBackCard } from "./components/OrderBox.tsx";
+import { Resolving, type ResolvingState } from "./components/Resolving.tsx";
+import { DigestLines, RollsTable, sealedWords } from "./components/Rolls.tsx";
+import { Drawer, Journal, Letters, People, Reports, type DrawerName } from "./components/Drawers.tsx";
+import { SettingsPanel } from "./components/Settings.tsx";
+
+type Pending = "ask" | "draft" | "commit" | "cancel" | "retry" | null;
+type LastResolution = { rolls: PublicRolls; digest: PlayerDigest };
+
+const errText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong.");
+const MID_TURN = new Set(["committed", "planned", "rolled"]);
+
+/** If a page is opened while a turn is being worked out or has stopped, pick up where it is. */
+function resolvingFrom(s: StateResponse): ResolvingState | null {
+  const t = s.turn;
+  if (!s.busy && !t.error && !MID_TURN.has(t.state)) return null;
+  return {
+    stage: s.busy ? "Working out what happens" : "Waiting",
+    rolls: s.publicRolls ?? t.digest?.rolls,
+    digest: t.digest,
+    scene: "",
+    error: t.error ?? (!s.busy ? { stage: t.state, message: "The turn was interrupted before it finished.", retryable: true } : undefined),
+  };
+}
+
+function appendKey(text: string, key: string): string {
+  const t = text.trimEnd();
+  if (t === "") return key;
+  return /[A-Za-z0-9]$/.test(t) ? `${t} and ${key}` : `${t} ${key}`;
+}
+
+export function App({ api }: { api: Api }) {
+  const [state, setState] = useState<StateResponse | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [pending, setPending] = useState<Pending>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [changing, setChanging] = useState(false);
+  const [resolving, setResolving] = useState<ResolvingState | null>(null);
+  const [last, setLast] = useState<LastResolution | null>(null);
+  const [drawer, setDrawer] = useState<DrawerName | null>(null);
+  const orderRef = useRef<HTMLDivElement | null>(null);
+
+  const adopt = useCallback((s: StateResponse) => {
+    setState(s);
+    setResolving(resolvingFrom(s));
+  }, []);
+
+  const load = useCallback(() => {
+    setLoadError(null);
+    api.state().then(adopt, (e: unknown) => setLoadError(errText(e)));
+  }, [api, adopt]);
+
+  useEffect(load, [load]);
+
+  useEffect(() => {
+    const onEvent = (e: ServerEvent) => {
+      const blank: ResolvingState = { stage: "Working out what happens", scene: "" };
+      switch (e.type) {
+        case "stage":
+          setResolving((r) => ({ ...(r ?? blank), stage: e.label, error: undefined }));
+          break;
+        case "rolls":
+          setLast({ rolls: e.rolls, digest: e.digest });
+          setResolving((r) => ({ ...(r ?? blank), rolls: e.rolls, digest: e.digest }));
+          break;
+        case "scene_delta":
+          setResolving((r) => ({ ...(r ?? blank), scene: (r?.scene ?? "") + e.text }));
+          break;
+        case "state":
+          setState(e.state);
+          setResolving(resolvingFrom(e.state));
+          setText("");
+          setChanging(false);
+          setPending(null);
+          setActionError(null);
+          break;
+        case "error":
+          setPending(null);
+          setResolving((r) => ({ ...(r ?? blank), error: { stage: e.stage, message: e.message, retryable: e.retryable } }));
+          break;
+      }
+    };
+    return api.subscribe(onEvent);
+  }, [api]);
+
+  // Safety net: if the event stream drops while a turn is being worked out, ask for the state now and then.
+  const waiting = resolving !== null && !resolving.error;
+  const turnId = state?.turn.id;
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = window.setInterval(() => {
+      api.state().then((s) => {
+        if (s.turn.id !== turnId || s.turn.error || (!s.busy && !MID_TURN.has(s.turn.state))) adopt(s);
+      }, () => undefined);
+    }, 6000);
+    return () => window.clearInterval(timer);
+  }, [waiting, turnId, api, adopt]);
+
+  if (!state) {
+    return (
+      <div className="loading">
+        {loadError ? (
+          <div className="error" role="alert">
+            <p><b>The desk could not be opened.</b> {loadError}</p>
+            <button type="button" className="btn primary" onClick={load}>Try again</button>
+          </div>
+        ) : <p className="quiet">Opening the desk…</p>}
+      </div>
+    );
+  }
+
+  const { view, turn } = state;
+  const busy = pending !== null || resolving !== null;
+  const draft = turn.state === "drafted" ? turn.draft : undefined;
+  const showReadBack = draft !== undefined && !changing && resolving === null;
+
+  const addQa = (entry: QAEntry) => setState((s) => (s ? { ...s, turn: { ...s.turn, qa: [...s.turn.qa.filter((q) => q.id !== entry.id), entry] } } : s));
+
+  async function ask(question: string, mode: "auto" | "reveal") {
+    const q = question.trim();
+    if (!q) return;
+    setPending("ask");
+    setActionError(null);
+    try {
+      const { entry } = await api.ask(q, mode);
+      addQa(entry);
+      if (mode === "auto") setText("");
+    } catch (e) {
+      setActionError(errText(e));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function giveOrders() {
+    const t = text.trim();
+    if (!t) return;
+    setPending("draft");
+    setActionError(null);
+    try {
+      const s = await api.draft(t);
+      setState(s);
+      setChanging(false);
+      setText("");
+    } catch (e) {
+      setActionError(errText(e));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function cancelDraft() {
+    setPending("cancel");
+    setActionError(null);
+    try {
+      setState(await api.cancel());
+      setChanging(false);
+    } catch (e) {
+      setActionError(errText(e));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function commit() {
+    if (!draft) return;
+    setPending("commit");
+    setActionError(null);
+    setResolving({ stage: "Order given", scene: "" });
+    try {
+      await api.commit(draft.revision);
+      setState((s) => (s ? { ...s, busy: true, turn: { ...s.turn, state: "committed" } } : s));
+    } catch (e) {
+      setResolving(null);
+      setActionError(errText(e));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function retry() {
+    setPending("retry");
+    setResolving((r) => (r ? { ...r, error: undefined, stage: "Trying again" } : r));
+    try {
+      await api.retry();
+    } catch (e) {
+      setResolving((r) => ({ ...(r ?? { stage: "", scene: "" }), error: { stage: "retry", message: errText(e), retryable: true } }));
+    } finally {
+      setPending(null);
+    }
+  }
+
+  const status = resolving
+    ? resolving.error ? "The turn has stopped" : `${resolving.stage}…`
+    : last ? `Last turn: ${sealedWords(last.rolls.sealedCount).toLowerCase()}` : "No dice until he commits";
+  const orderText = turn.order?.readBack.restated ?? draft?.readBack.restated;
+
+  return (
+    <div className="desk">
+      <header className="topbar">
+        <div className="tb-main">
+          <div className="tb-time">{view.nowText}</div>
+          <div className="tb-where">
+            {view.character.name} is at {view.character.placeName}{view.character.with ? `, with ${view.character.with}` : ""}.
+          </div>
+        </div>
+        <div className="tb-light" title="Hours of daylight left">{daylightWords(view.hoursOfDaylightLeft)}</div>
+        <div className={`tb-status${resolving?.error ? " bad" : ""}`} aria-live="polite" title="Sealed rolls are tests Charles could not observe. Only their number is shown.">
+          <span className="tb-status-label">Sealed rolls</span>
+          <span>{status}</span>
+        </div>
+        <nav className="tb-nav" aria-label="Desk drawers">
+          <button type="button" className="btn" onClick={() => setDrawer("reports")}>Reports</button>
+          <button type="button" className="btn" onClick={() => setDrawer("letters")}>Letters{view.letters.length ? ` (${view.letters.length})` : ""}</button>
+          <button type="button" className="btn" onClick={() => setDrawer("people")}>People</button>
+          <button type="button" className="btn" onClick={() => setDrawer("journal")}>Journal</button>
+          <button type="button" className="btn" onClick={() => setDrawer("settings")}>Settings</button>
+        </nav>
+      </header>
+      {isMock() && <p className="mock-banner">Demonstration data. Nothing here is saved, and no model is being asked.</p>}
+
+      <main className="columns">
+        <div className="col-left">
+          <MapSketch view={view} />
+          <IntentCard intent={view.intent} />
+          <ForceTable units={view.ownForce} standingOrders={view.standingOrders} />
+        </div>
+
+        <div className="col-right">
+          {resolving ? (
+            <>
+              <h2 className="headline">{turn.situation.headline}</h2>
+              <Resolving r={resolving} order={orderText} onRetry={() => void retry()} retrying={pending === "retry"} />
+            </>
+          ) : (
+            <>
+              {last && (
+                <details className="last-turn">
+                  <summary>What the last order brought ({last.digest.elapsedText.toLowerCase()})</summary>
+                  <RollsTable rolls={last.rolls} />
+                  <DigestLines digest={last.digest} />
+                </details>
+              )}
+              <SituationPanel turnId={turn.id} situation={turn.situation} disabled={busy || showReadBack}
+                              onPick={(k) => { setText((t) => appendKey(t, k)); orderRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }); }} />
+              <div className="order-area" ref={orderRef}>
+                {showReadBack && draft ? (
+                  <ReadBackCard readBack={draft.readBack} revision={draft.revision} busy={busy}
+                                onCommit={() => void commit()}
+                                onChange={() => { setText(draft.rawText); setChanging(true); }}
+                                onCancel={() => void cancelDraft()} />
+                ) : (
+                  <>
+                    <OrderBox text={text} onText={setText} busy={busy} pending={pending} changing={changing}
+                              onAsk={() => void ask(text, "auto")} onOrder={() => void giveOrders()} />
+                    {changing && draft && (
+                      <p className="quiet">
+                        The earlier read-back is set aside until he gives the order again.{" "}
+                        <button type="button" className="btn link" disabled={busy} onClick={() => { setChanging(false); setText(""); }}>Go back to it</button>{" "}
+                        <button type="button" className="btn link" disabled={busy} onClick={() => { setText(""); void cancelDraft(); }}>Cancel the order</button>
+                      </p>
+                    )}
+                  </>
+                )}
+                {actionError && <p className="error" role="alert">{actionError}</p>}
+                <AskThread entries={turn.qa} busy={busy} onReveal={(q) => void ask(q, "reveal")} />
+              </div>
+            </>
+          )}
+        </div>
+      </main>
+
+      {drawer === "reports" && <Drawer title="Reports" onClose={() => setDrawer(null)}><Reports beliefs={view.beliefs} /></Drawer>}
+      {drawer === "letters" && <Drawer title="Letters" onClose={() => setDrawer(null)}><Letters letters={view.letters} /></Drawer>}
+      {drawer === "people" && <Drawer title="People" onClose={() => setDrawer(null)}><People people={view.people} /></Drawer>}
+      {drawer === "journal" && <Drawer title="Journal" wide onClose={() => setDrawer(null)}><Journal api={api} /></Drawer>}
+      {drawer === "settings" && (
+        <Drawer title="Settings" wide onClose={() => setDrawer(null)}>
+          <SettingsPanel api={api} initial={state.settings} onSaved={(s: SettingsPublic) => setState((st) => (st ? { ...st, settings: s } : st))} />
+        </Drawer>
+      )}
+    </div>
+  );
+}

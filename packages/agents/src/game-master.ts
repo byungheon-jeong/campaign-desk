@@ -1,0 +1,112 @@
+import { generateText, parsePartialJson } from "ai";
+import type { GameMaster, GameMasterConfig, ModelRef, RoleName } from "@desk/contracts";
+import { AgentError } from "./errors.js";
+import { createFakeGameMaster } from "./fake.js";
+import { resolveModel, type ResolvedModel } from "./models.js";
+import { askSchema, buildAskCall } from "./player/ask.js";
+import { buildInterpretCall, interpretSchema } from "./player/interpret.js";
+import { buildNarrateCall, narrateSchema, sceneSoFar } from "./player/narrate.js";
+import { describeFailure, runRole, type RunDeps } from "./run.js";
+import { buildRefereeCall, refereeSchema } from "./truth/referee.js";
+import { buildRevealCall, revealSchema } from "./truth/reveal.js";
+
+/** Seams for tests: swap the model layer and the clock. Not part of the public interface. */
+export type Internals = {
+  resolve?: (ref: ModelRef, role: RoleName | "connection") => ResolvedModel;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
+};
+
+export function createGameMasterWith(config: GameMasterConfig, internals: Internals = {}): GameMaster {
+  const fake = createFakeGameMaster();
+  const deps: RunDeps = {
+    resolve: internals.resolve ?? ((ref, role) => resolveModel(ref, config, role)),
+    sleep: internals.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+    now: internals.now ?? Date.now,
+    jsonOnly: new Set(),
+  };
+
+  function refFor(role: RoleName): ModelRef {
+    const ref = config.settings.roles[role];
+    if (!ref) throw new AgentError({ stage: role, message: `No model is chosen for the ${role}. Pick one in Settings.`, retryable: false });
+    return ref;
+  }
+
+  return {
+    async interpret(input) {
+      const ref = refFor("interpreter");
+      if (ref.provider === "fake") return fake.interpret(input);
+      return runRole({ role: "interpreter", ref, schema: interpretSchema, structured: "schema", ...buildInterpretCall(input) }, deps);
+    },
+
+    async referee(input) {
+      const ref = refFor("referee");
+      if (ref.provider === "fake") return fake.referee(input);
+      // Asked for in words on every provider. The plan's schema (fifteen kinds of effect, many
+      // optional fields) is more than providers' schema enforcement accepts, and on Claude the
+      // SDK's substitute is a forced tool call, which the current models reject.
+      return runRole({ role: "referee", ref, schema: refereeSchema, structured: "json", ...buildRefereeCall(input) }, deps);
+    },
+
+    async narrate(input, onSceneDelta) {
+      const ref = refFor("narrator");
+      if (ref.provider === "fake") return fake.narrate(input, onSceneDelta);
+      let sent = "";
+      const onText = onSceneDelta
+        ? async (soFar: string) => {
+            const start = soFar.indexOf("{");
+            if (start === -1 || !soFar.includes('"scene"')) return;
+            const { value } = await parsePartialJson(soFar.slice(start));
+            const scene = sceneSoFar(value);
+            if (scene && scene !== sent) {
+              sent = scene;
+              onSceneDelta(scene);
+            }
+          }
+        : undefined;
+      return runRole({ role: "narrator", ref, schema: narrateSchema, structured: "schema", onText, ...buildNarrateCall(input) }, deps);
+    },
+
+    async ask(input) {
+      const ref = refFor("ask");
+      if (ref.provider === "fake") return fake.ask(input);
+      return runRole({ role: "ask", ref, schema: askSchema, structured: "schema", ...buildAskCall(input) }, deps);
+    },
+
+    async reveal(input) {
+      const ref = refFor("reveal");
+      if (ref.provider === "fake") return fake.reveal(input);
+      return runRole({ role: "reveal", ref, schema: revealSchema, structured: "schema", ...buildRevealCall(input) }, deps);
+    },
+  };
+}
+
+export function createGameMaster(config: GameMasterConfig): GameMaster {
+  return createGameMasterWith(config);
+}
+
+const PROVIDER_NAME: Record<ModelRef["provider"], string> = { anthropic: "Anthropic", openrouter: "OpenRouter", custom: "The custom endpoint", fake: "The placeholder game master" };
+
+export async function testConnectionWith(ref: ModelRef, config: GameMasterConfig, internals: Internals = {}): Promise<{ ok: boolean; detail: string }> {
+  if (ref.provider === "fake") return { ok: true, detail: "The placeholder game master needs no connection. It writes placeholder text only." };
+  const now = internals.now ?? Date.now;
+  const started = now();
+  try {
+    const resolved = (internals.resolve ?? ((r, role) => resolveModel(r, config, role)))(ref, "connection");
+    const { text } = await generateText({
+      model: resolved.model,
+      prompt: "This is a connection test. Reply with the single word: ready",
+      maxRetries: 0,
+      providerOptions: resolved.providerOptions,
+      ...(resolved.maxOutputTokens ? { maxOutputTokens: resolved.maxOutputTokens } : {}),
+    });
+    const said = text.trim().replace(/\s+/g, " ").slice(0, 60);
+    return { ok: true, detail: `${PROVIDER_NAME[ref.provider]} answered with ${ref.model} in ${now() - started} ms${said ? `: "${said}"` : " (an empty reply)"}.` };
+  } catch (e) {
+    return { ok: false, detail: describeFailure(e).message };
+  }
+}
+
+export function testConnection(ref: ModelRef, config: GameMasterConfig): Promise<{ ok: boolean; detail: string }> {
+  return testConnectionWith(ref, config);
+}
