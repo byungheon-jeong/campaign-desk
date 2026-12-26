@@ -9,7 +9,7 @@ import { serveStatic } from "@hono/node-server/serve-static";
 import { ModelRef, ProviderId, Settings } from "@desk/contracts";
 import type { GameMaster, ServerEvent, Store } from "@desk/contracts";
 import { createFakeGameMaster, createGameMaster, DEFAULT_SETTINGS, testConnection } from "@desk/agents";
-import { openingSituation, openingWorld } from "@desk/content";
+import { openingSituation, openingWorld, storyEntries } from "@desk/content";
 import { openStore } from "@desk/db";
 import { createGame, GameError } from "./game.ts";
 import { createKeyStore, type KeyStore } from "./keys.ts";
@@ -32,6 +32,10 @@ export function createApp(opts: AppOptions = {}) {
   const store = opts.store ?? openStore(join(dataDir, "campaign.sqlite"));
   const keys = opts.keys ?? createKeyStore(dataDir);
   store.init(openingWorld(), openingSituation());
+  // The campaign's own history goes on the shelf once.
+  if (store.listMemory({ audiences: ["player", "hidden", "outside"], kinds: ["story"], includeSpoilers: true, includeFolded: true }).length === 0) {
+    for (const e of storyEntries()) store.addMemory(e);
+  }
   // With no key yet, the desk still opens: a placeholder game master stands in until one is chosen.
   if (!store.settings()) store.saveSettings(keys.has("anthropic") ? DEFAULT_SETTINGS : FAKE_SETTINGS);
 
@@ -70,7 +74,7 @@ export function createApp(opts: AppOptions = {}) {
   app.get("/api/state", (c) => c.json(game.state()));
   app.post("/api/ask", async (c) => {
     const b = (await c.req.json()) as { question?: string; mode?: string };
-    return c.json(await game.ask(String(b.question ?? ""), b.mode === "reveal" ? "reveal" : "auto"));
+    return c.json(await game.ask(String(b.question ?? ""), b.mode === "reveal" ? "reveal" : b.mode === "research" ? "research" : "auto"));
   });
   app.post("/api/orders/draft", async (c) => c.json(await game.draft(String(((await c.req.json()) as { text?: string }).text ?? ""))));
   app.post("/api/orders/cancel", (c) => c.json(game.cancel()));
@@ -83,6 +87,9 @@ export function createApp(opts: AppOptions = {}) {
     return c.json({ ok: true }, 202);
   });
   app.get("/api/journal", (c) => c.json(game.journal()));
+  app.get("/api/notes", (c) => c.json(game.notes()));
+  app.post("/api/notes/:id/open", (c) => c.json(game.openNote(c.req.param("id"))));
+  app.get("/api/chronicle", (c) => c.json(game.chronicle(c.req.query("q") ?? "")));
   app.get("/api/settings", (c) => c.json(game.settingsPublic()));
   app.put("/api/settings", async (c) => {
     store.saveSettings(Settings.parse(await c.req.json()));
