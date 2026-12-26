@@ -183,6 +183,83 @@ function coastline(file: string, b: Bounds, tol: number, minExtent: number): Pt[
   return out;
 }
 
+/* ───────────── the lands of Europe, for shading by power ───────────── */
+
+/** Modern countries stand in for the states of 1811. Each goes to the power that held it. */
+const LAND_POWER: Record<string, string> = {
+  France: "france", Belgium: "france", Netherlands: "france", Luxembourg: "france", Switzerland: "france", Italy: "france", Slovenia: "france", Croatia: "france",
+  "United Kingdom": "britain", Ireland: "britain", Portugal: "portugal", Spain: "spain-joseph",
+  Russia: "russia", Finland: "russia", Estonia: "russia", Latvia: "russia", Lithuania: "russia", Belarus: "russia", Ukraine: "russia", Moldova: "russia", Georgia: "russia",
+  Austria: "austria", Hungary: "austria", Czechia: "austria", "Czech Republic": "austria", Slovakia: "austria",
+  Germany: "rhine", Poland: "warsaw", Denmark: "denmark", Norway: "denmark", Sweden: "sweden",
+  Turkey: "ottoman", Greece: "ottoman", Bulgaria: "ottoman", Romania: "ottoman", Serbia: "ottoman", "Republic of Serbia": "ottoman", "Bosnia and Herzegovina": "ottoman",
+  Albania: "ottoman", "North Macedonia": "ottoman", Macedonia: "ottoman", Montenegro: "ottoman", Kosovo: "ottoman", Cyprus: "ottoman", "Northern Cyprus": "ottoman",
+};
+
+/** Keep the part of a closed ring on one side of a straight line (Sutherland and Hodgman). */
+function halfPlane(ring: Pt[], keep: (p: Pt) => boolean, cross: (a: Pt, b: Pt) => Pt): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < ring.length; i++) {
+    const a = ring[i]!, b = ring[(i + 1) % ring.length]!;
+    if (keep(a)) out.push(a);
+    if (keep(a) !== keep(b)) out.push(cross(a, b));
+  }
+  return out;
+}
+const atLon = (x: number) => (a: Pt, b: Pt): Pt => [x, a[1] + ((b[1] - a[1]) * (x - a[0])) / (b[0] - a[0])];
+const atLat = (y: number) => (a: Pt, b: Pt): Pt => [a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]), y];
+const middle = (ring: Pt[]): Pt => [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
+
+function lands(b: Bounds, tol: number, minExtent: number): { name: string; powerId?: string; rings: Pt[][] }[] {
+  const groups = new Map<string, { name: string; powerId?: string; rings: Pt[][] }>();
+  const put = (name: string, powerId: string | undefined, ring: Pt[]) => {
+    if (ring.length < 4 || extent(ring) < minExtent) return;
+    // Only what shows: at least one corner inside the sheet, or the ring spans it.
+    const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
+    if (Math.max(...xs) < b.west || Math.min(...xs) > b.east || Math.max(...ys) < b.south || Math.min(...ys) > b.north) return;
+    // Cut to a margin round the sheet, so that Russia does not carry Siberia.
+    let cut = ring;
+    const m = 3;
+    cut = halfPlane(cut, (p) => p[0] >= b.west - m, atLon(b.west - m));
+    cut = halfPlane(cut, (p) => p[0] <= b.east + m, atLon(b.east + m));
+    cut = halfPlane(cut, (p) => p[1] >= b.south - m, atLat(b.south - m));
+    cut = halfPlane(cut, (p) => p[1] <= b.north + m, atLat(b.north + m));
+    if (cut.length < 4) return;
+    const closed = [...cut, cut[0]!];
+    const s = round(simplify(closed, tol));
+    if (s.length < 4) return;
+    const key = `${name}|${powerId ?? ""}`;
+    (groups.get(key) ?? groups.set(key, { name, ...(powerId ? { powerId } : {}), rings: [] }).get(key)!).rings.push(s);
+  };
+  for (const f of naturalEarth("ne_50m_admin_0_countries").features) {
+    const name: string = f.properties.ADMIN ?? f.properties.NAME ?? f.properties.name;
+    const g = f.geometry;
+    if (!g) continue;
+    const polys: Pt[][][] = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    for (const poly of polys) {
+      let ring = poly[0] as Pt[]; // outer ring only
+      if (!ring || ring.length < 4) continue;
+      const first = ring[0]!, last = ring[ring.length - 1]!;
+      if (first[0] === last[0] && first[1] === last[1]) ring = ring.slice(0, -1);
+      const [mx, my] = middle(ring);
+      if (name === "Italy") {
+        const sicily = mx > 12 && mx < 16 && my > 36.4 && my < 38.4;
+        const sardinia = mx > 8 && mx < 10 && my > 38.8 && my < 41.4;
+        put(sicily ? "Sicily" : sardinia ? "Sardinia" : "Italy", sicily ? "sicily" : sardinia ? undefined : "france", ring);
+      } else if (name === "Russia" && mx > 19 && mx < 23 && my > 54 && my < 55.5 && extent(ring) < 4) {
+        put("East Prussia", "prussia", ring);
+      } else if (name === "Germany") {
+        put("Germany, west", "rhine", halfPlane(ring, (p) => p[0] <= 12, atLon(12)));
+        put("Germany, east", "prussia", halfPlane(ring, (p) => p[0] >= 12, atLon(12)));
+      } else if (name === "Poland") {
+        put("Poland, north", "prussia", halfPlane(ring, (p) => p[1] >= 53.3, atLat(53.3)));
+        put("Poland", "warsaw", halfPlane(ring, (p) => p[1] <= 53.3, atLat(53.3)));
+      } else put(name, LAND_POWER[name], ring);
+    }
+  }
+  return [...groups.values()].sort((x, y) => x.name.localeCompare(y.name));
+}
+
 /* ───────────── rivers and frontiers ───────────── */
 
 /** Natural Earth's names (Spanish or Portuguese by reach) to the one English name the campaign uses. */
@@ -443,6 +520,8 @@ async function main() {
   const coast = coastline("ne_10m_coastline", b, 0.003, 0.03);
   const europe = coastline("ne_50m_coastline", EUROPE_BOUNDS, 0.03, 0.25);
   const borders = frontiers(b);
+  const europeLands = lands(EUROPE_BOUNDS, 0.07, 0.6);
+  console.log(`lands ${europeLands.length}, ${europeLands.reduce((a, l) => a + l.rings.reduce((s, r) => s + r.length, 0), 0)} points; without a power: ${europeLands.filter((l) => !l.powerId).map((l) => l.name).join(", ")}`);
   const named = rivers(b);
 
   console.log("reading the ground");
@@ -480,6 +559,8 @@ export const THEATRE_COAST: Pt[][] = ${ts(coast)};
 export const THEATRE_BORDERS: { name: string; points: Pt[] }[] = ${ts(borders)};
 export const THEATRE_RIVERS: { name: string; points: Pt[] }[] = ${ts(named)};
 export const EUROPE_COAST: Pt[][] = ${ts(europe)};
+// Modern countries (Natural Earth), standing in for the states of 1811, each given to the power that held it.
+export const EUROPE_LANDS: { name: string; powerId?: string; rings: Pt[][] }[] = ${ts(europeLands)};
 `,
   );
   writeFileSync(

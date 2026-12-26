@@ -720,3 +720,36 @@ tr.fail .mark { color: var(--fail); }
 .ui-ghost .ui-body { fill: var(--card); fill-opacity: 0.55; stroke: var(--c); stroke-width: 0.5; stroke-dasharray: 0.9 0.7; stroke-opacity: 0.8; }
 .ui-ghost .ui-inner { stroke: var(--c); stroke-opacity: 0.5; }
 .ui text.ui-q { fill: var(--c); font-weight: 700; opacity: 0.85; stroke: none; }
+
+/* Tactical sheet: where a formation could have marched to since the last word of it. */
+.drift.drift-area { fill: var(--c); fill-opacity: 0.07; stroke: var(--c); stroke-opacity: 0.55; stroke-width: 0.3; stroke-dasharray: 1.3 0.9; stroke-linejoin: round; pointer-events: none; }
+.map-legend svg.ui-key { width: 24px; height: 21px; }
+.mk .ui-body { stroke-width: 0.45; }
+
+/* Wider maps: who holds the country, and the political shading of Europe. */
+.op-control image { image-rendering: auto; }
+.op-held-key { fill: var(--c); fill-opacity: 0.22; stroke: var(--c); stroke-opacity: 0.45; stroke-width: 0.3; }
+.op-legend svg.op-ui-key { width: 24px; height: 21px; overflow: visible; }
+.op-force .ui-body { stroke-width: 0.35; }
+.op-force:focus-visible .ui-body { stroke: var(--ink); stroke-width: 0.7; }
+.eu-land.eu-under { fill: var(--eu-none, #e9e2d0); }
+.eu-shade { stroke: var(--card); stroke-width: 0.22; stroke-linejoin: round; fill: var(--eu-none, #e9e2d0); }
+.eu-shade.eu-st-at_war_with_france { fill: color-mix(in srgb, var(--own) 42%, var(--card)); }
+.eu-shade.eu-st-french_empire { fill: color-mix(in srgb, var(--foe) 58%, var(--card)); }
+.eu-shade.eu-st-french_ally { fill: color-mix(in srgb, var(--foe) 26%, var(--card)); }
+.eu-shade.eu-st-neutral { fill: color-mix(in srgb, var(--neutral) 30%, var(--card)); }
+.eu-shade.eu-st-none { fill: color-mix(in srgb, var(--neutral) 12%, var(--card)); }
+.eu svg path.eu-shade { cursor: pointer; }
+.eu svg path.eu-shade.eu-st-none { cursor: default; }
+.eu-shade.on { stroke: var(--ink); stroke-width: 0.45; }
+.eu-hatch.pw-occupied .eu-hatch-bg { fill: color-mix(in srgb, var(--foe) 16%, var(--card)); }
+.eu-hatch.pw-occupied .eu-hatch-bar { fill: color-mix(in srgb, var(--foe) 46%, var(--card)); }
+.eu-hatch.pw-in_revolt .eu-hatch-bg { fill: color-mix(in srgb, var(--own) 16%, var(--card)); }
+.eu-hatch.pw-in_revolt .eu-hatch-bar { fill: color-mix(in srgb, var(--own) 46%, var(--card)); }
+.eu-coast-top { fill: none; stroke: var(--ink-2); stroke-width: 0.28; stroke-opacity: 0.8; pointer-events: none; }
+.eu-legend svg.eu-swatch { width: 18px; height: 13px; margin-right: 2px; }
+.eu-swatch .eu-shade { stroke: var(--line-2); stroke-width: 0.3; }
+.eu text.pw-name { stroke: var(--card); stroke-width: 0.8; }
+.map-legend.unit-legend svg.ui-key { width: 30px; height: 26px; }
+.op-leader line { stroke-width: 0.5; stroke-opacity: 1; }
+.op-leader circle { r: 1; }

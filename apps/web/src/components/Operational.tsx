@@ -4,6 +4,8 @@ import type { Theatre, TheatreForce } from "@desk/contracts";
 import { buildShade, SEA_COLOUR, type Elevation } from "../relief.ts";
 import { curve, hits, inRing, isClosed, lengthOf, linePath, projection, textWidth, trim, type Box, type Pt } from "../geo.ts";
 import { useTheme } from "../theme.ts";
+import { buildControl } from "../control.ts";
+import { ECHELONS, ECHELON_WORDS, UnitIcon, iconSize } from "./UnitIcon.tsx";
 import { gameTimeWords } from "../words.ts";
 
 type Force = TheatreForce;
@@ -21,6 +23,7 @@ const W = 200;
 
 /** A force is drawn ghosted only when the picture of it is doubtful or comes from the character's own stale word. */
 const doubtful = (f: Force) => !!f.asOfText || f.certainty === "guess" || f.certainty === "rumour";
+const ICON = 1.3;
 const MOVING: Array<Force["stance"]> = ["advancing", "retreating", "raiding"];
 
 
@@ -72,7 +75,8 @@ function cropRelief(r: NonNullable<Theatre["relief"]>, from: Theatre["bounds"], 
 export function Operational({ theatre, onTactical }: { theatre: Theatre; onTactical: () => void }) {
   const [sel, setSel] = useState<Sel>(null);
   const inset = theatre.inset;
-  const whole = useMemo<Theatre>(() => (inset ? { ...theatre, forces: theatre.forces.filter((f) => f.scale !== "inset") } : theatre), [theatre, inset]);
+  // The places inside the enlarged window are named there; on the whole sheet they would only crowd the armies off their ground.
+  const whole = useMemo<Theatre>(() => (inset ? { ...theatre, forces: theatre.forces.filter((f) => f.scale !== "inset"), places: theatre.places.filter((p) => !inside(inset.bounds, p.lon, p.lat)) } : theatre), [theatre, inset]);
   const close = useMemo<Theatre | null>(() => {
     if (!inset) return null;
     const b = inset.bounds;
@@ -87,7 +91,8 @@ export function Operational({ theatre, onTactical }: { theatre: Theatre; onTacti
   const selForce = sel?.type === "force" ? theatre.forces.find((f) => f.id === sel.id) : undefined;
   const selPlace = sel?.type === "place" ? theatre.places.find((p) => p.id === sel.id) : undefined;
   const pick = (s: Sel) => (e: { stopPropagation(): void }) => { e.stopPropagation(); setSel(s); };
-  const anyGhost = theatre.forces.some(doubtful);
+  const anyGhost = !!close && close.forces.some(doubtful);
+  const echelons = ECHELONS.filter((e) => theatre.forces.some((f) => f.echelon === e));
   const stances = new Set(theatre.forces.map((f) => f.stance));
 
   return (
@@ -109,11 +114,18 @@ export function Operational({ theatre, onTactical }: { theatre: Theatre; onTacti
             <ul className="map-legend op-legend" aria-label="Key">
               <li><svg viewBox="-4 -3 8 6"><rect className="lg own" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} /></svg>Allied</li>
               <li><svg viewBox="-4 -3 8 6"><rect className="lg foe" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} /></svg>French</li>
+              <li><svg viewBox="-4 -3 8 6"><rect className="op-held-key side-allied" x={-3.5} y={-2.3} width={7} height={4.6} /></svg>Held by the allies</li>
+              <li><svg viewBox="-4 -3 8 6"><rect className="op-held-key side-french" x={-3.5} y={-2.3} width={7} height={4.6} /></svg>Held by the French</li>
+              <li className="legend-break" aria-hidden="true" />
+              {echelons.map((e) => (
+                <li key={e}><svg viewBox="-4.5 -4.6 9 8" className="op-ui-key side-neutral"><UnitIcon echelon={e} /></svg>{ECHELON_WORDS[e]}</li>
+              ))}
+              <li className="legend-break" aria-hidden="true" />
               {stances.has("advancing") && <li><svg viewBox="0 -3 16 6" className="op-arrow side-neutral st-advancing"><path className="oa-shaft" d="M 1 0 H 10" /><path className="oa-head" d="M 15 0 L 9.6 -2.9 L 10.4 0 L 9.6 2.9 Z" /></svg>Advancing</li>}
               {stances.has("retreating") && <li><svg viewBox="0 -3 16 6" className="op-arrow side-neutral st-retreating"><path className="oa-shaft" d="M 1 0 H 10" /><path className="oa-head" d="M 15 0 L 9.6 -2.9 L 10.4 0 L 9.6 2.9 Z" /></svg>Retreating</li>}
               {stances.has("raiding") && <li><svg viewBox="0 -3 16 6" className="op-arrow side-neutral st-raiding"><path className="oa-shaft" d="M 1 0 H 11" /><path className="oa-head" d="M 15 0 L 11.4 -1.9 L 12 0 L 11.4 1.9 Z" /></svg>Raiding</li>}
               {stances.has("besieging") && <li><svg viewBox="-6 -6 12 12" className="op-sq"><circle className="op-siege side-neutral" r={4.3} /></svg>Besieging</li>}
-              {anyGhost && <li><svg viewBox="-4 -3 8 6" className="op-force side-neutral ghost"><rect className="of-block" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} /><text className="of-q" y={1.25} textAnchor="middle">?</text></svg>Less sure: click it to see how old the word is</li>}
+              {anyGhost && <li><svg viewBox="-4.5 -4.6 9 8" className="op-ui-key side-neutral"><UnitIcon echelon="corps" state="ghost" /></svg>Less sure (enlarged map only): click it to see how old the word is</li>}
               <li className="legend-break" aria-hidden="true" />
               {(["capital", "city", "fortress", "port", "town", "pass"] as const).filter((k) => theatre.places.some((p) => p.kind === k)).map((k) => (
                 <li key={k}><svg viewBox="-3 -3 6 6" className="op-sq op-place"><PlaceMark kind={k} held="neutral" /></svg>{KIND_WORDS[k]}</li>
@@ -200,6 +212,9 @@ function Sheet({ theatre, sel, setSel, onTactical, close = false, frame }: Sheet
     return { elev, byCoast: rings.length > 0 && land > 0 && within / land >= 0.9, rings };
   }, [theatre.relief, theatre.coast, theatre.bounds]);
   const image = useMemo(() => (ground.elev ? buildShade(ground.elev, theme, !ground.byCoast) : ""), [ground, theme]);
+  const control = useMemo(() => buildControl(theatre, theatre.bounds, theme), [theatre, theme]);
+  /** Doubt is drawn only on the enlarged window, where it is tied to what the character knows. */
+  const ghostly = (f: Force) => close && doubtful(f);
   const landPath = useMemo(() => ground.rings.map((ring) => linePath(ring.map(ll), true)).join(" "), [ground.rings, proj]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ---- arrows, then where everything is written ---- */
@@ -221,7 +236,7 @@ function Sheet({ theatre, sel, setSel, onTactical, close = false, frame }: Sheet
       const p = to(f.lon, f.lat);
       if (f.stance === "besieging") {
         const near = nearestPlace(f.heading.length ? ll(f.heading[f.heading.length - 1]!) : p);
-        sieges.push({ id: f.id, at: near && near.d < 14 ? near.p : p, side: f.side, ghost: doubtful(f) });
+        sieges.push({ id: f.id, at: near && near.d < 14 ? near.p : p, side: f.side, ghost: ghostly(f) });
         continue;
       }
       if (!MOVING.includes(f.stance) || f.heading.length === 0) continue;
@@ -236,7 +251,7 @@ function Sheet({ theatre, sel, setSel, onTactical, close = false, frame }: Sheet
       const nx = -dy / len, ny = dx / len;
       const back: Pt = [tip[0] - (dx / len) * headLen, tip[1] - (dy / len) * headLen];
       const head = linePath([tip, [back[0] + nx * half, back[1] + ny * half], [base[0], base[1]], [back[0] - nx * half, back[1] - ny * half]], true);
-      arrows.push({ id: f.id, shaft: linePath(shaft), head, ghost: doubtful(f), stance: f.stance, side: f.side, pts });
+      arrows.push({ id: f.id, shaft: linePath(shaft), head, ghost: ghostly(f), stance: f.stance, side: f.side, pts });
       for (let i = 0; i < pts.length; i += 2) taken.push({ key: `arrow:${f.id}`, box: around(pts[i]![0], pts[i]![1], 1.3, 1.3) });
     }
     for (const s of sieges) taken.push({ key: `siege:${s.id}`, box: around(s.at[0], s.at[1], 2.2, 2.2) });
@@ -267,7 +282,11 @@ function Sheet({ theatre, sel, setSel, onTactical, close = false, frame }: Sheet
     const forces: Placed[] = [];
     for (const f of theatre.forces) {
       const p = to(f.lon, f.lat);
-      const ghost = doubtful(f);
+      const ghost = ghostly(f);
+      const ic = iconSize(f.echelon, ICON);
+      // Half the counter each way, with its pips above, and a little air.
+      const hw = ic.w / 2 + 0.4, up = ic.top + 0.3, down = ic.h / 2 + 0.4, gap = hw + 0.9;
+      const counter = (c: Pt): Box => ({ x0: c[0] - hw, y0: c[1] - up, x1: c[0] + hw, y1: c[1] + down });
       const second = [f.commander, f.strengthText].filter(Boolean).join(" · ");
       const lines: Placed["lines"] = [{ text: f.name, size: 2.75, cls: "of-name" }];
       if (second.length <= 38 || !f.commander) lines.push({ text: second, size: 2.15, cls: "of-sub" });
@@ -277,23 +296,23 @@ function Sheet({ theatre, sel, setSel, onTactical, close = false, frame }: Sheet
       const key = `force:${f.id}`;
       outer: for (const [ox, oy] of offsets) {
         const c: Pt = [p[0] + ox, p[1] + oy];
-        const block = around(c[0], c[1], 3.9, 2.7);
+        const block = counter(c);
         if (!free(block, ox === 0 && oy === 0 ? [`arrow:${f.id}`, `siege:${f.id}`] : key, 0.2)) continue;
         const sides: Array<"start" | "end" | "middle"> = ox < -1 ? ["end", "start", "middle"] : ["start", "end", "middle"];
         for (const anchor of sides) {
-          const box: Box = anchor === "start" ? { x0: c[0] + 4.4, y0: c[1] - th / 2, x1: c[0] + 4.9 + tw, y1: c[1] + th / 2 }
-            : anchor === "end" ? { x0: c[0] - 4.9 - tw, y0: c[1] - th / 2, x1: c[0] - 4.4, y1: c[1] + th / 2 }
-            : { x0: c[0] - tw / 2, y0: c[1] + 3, x1: c[0] + tw / 2, y1: c[1] + 3 + th };
+          const box: Box = anchor === "start" ? { x0: c[0] + gap - 0.2, y0: c[1] - th / 2, x1: c[0] + gap + 0.3 + tw, y1: c[1] + th / 2 }
+            : anchor === "end" ? { x0: c[0] - gap - 0.3 - tw, y0: c[1] - th / 2, x1: c[0] - gap + 0.2, y1: c[1] + th / 2 }
+            : { x0: c[0] - tw / 2, y0: c[1] + down + 0.3, x1: c[0] + tw / 2, y1: c[1] + down + 0.3 + th };
           if (!free(box, key, 0.5)) continue;
-          best = { f, p, c, ghost, lines, anchor, box, tx: anchor === "start" ? c[0] + 4.6 : anchor === "end" ? c[0] - 4.6 : c[0], ty: box.y0 };
+          best = { f, p, c, ghost, lines, anchor, box, tx: anchor === "start" ? c[0] + gap : anchor === "end" ? c[0] - gap : c[0], ty: box.y0 };
           break outer;
         }
       }
       if (!best) {
         const c = p;
-        best = { f, p, c, ghost, lines, anchor: "start", box: { x0: c[0] + 4.4, y0: c[1] - th / 2, x1: c[0] + 4.9 + tw, y1: c[1] + th / 2 }, tx: c[0] + 4.6, ty: c[1] - th / 2 };
+        best = { f, p, c, ghost, lines, anchor: "start", box: { x0: c[0] + gap - 0.2, y0: c[1] - th / 2, x1: c[0] + gap + 0.3 + tw, y1: c[1] + th / 2 }, tx: c[0] + gap, ty: c[1] - th / 2 };
       }
-      taken.push({ key, box: around(best.c[0], best.c[1], 3.9, 2.7) }, { key, box: best.box });
+      taken.push({ key, box: counter(best.c) }, { key, box: best.box });
       forces.push(best);
     }
 
@@ -382,6 +401,11 @@ function Sheet({ theatre, sel, setSel, onTactical, close = false, frame }: Sheet
                   <image href={image} x={0} y={0} width={W} height={H} preserveAspectRatio="none" />
                 </g>
               )}
+              {control && (
+                <g clipPath={ground.byCoast ? `url(#land${uid})` : undefined} className="op-control" aria-hidden="true">
+                  <image href={control} x={0} y={0} width={W} height={H} preserveAspectRatio="none" />
+                </g>
+              )}
               {theatre.coast.map((c, i) => <path key={i} className="op-coast" d={linePath(c.map(ll), isClosed(c))} />)}
               {lay.rivers.map((r) => <path key={r.name} className="op-river" d={r.d}><title>{r.name}</title></path>)}
               {theatre.borders.map((b) => <path key={b.name} className="op-border" d={linePath(curve(b.points.map(ll), 0, 4))}><title>{`Frontier: ${b.name}`}</title></path>)}
@@ -441,10 +465,8 @@ function Sheet({ theatre, sel, setSel, onTactical, close = false, frame }: Sheet
                      onClick={pick({ type: "force", id: f.id })} onKeyDown={keyPick({ type: "force", id: f.id })}>
                     <title>{`${f.name}: ${STANCE_WORDS[f.stance].toLowerCase()}. ${f.note}`}</title>
                     <g transform={`translate(${c[0].toFixed(2)} ${c[1].toFixed(2)})`}>
-                      {on && <rect className="of-ring" x={-4.6} y={-3.4} width={9.2} height={6.8} rx={1} />}
-                      <rect className="of-block" x={-3.5} y={-2.3} width={7} height={4.6} rx={0.6} />
-                      <path className="of-cross" d="M -3.5 -2.3 L 3.5 2.3 M -3.5 2.3 L 3.5 -2.3" />
-                      {ghost && <text className="of-q" y={1.25} textAnchor="middle">?</text>}
+                      {on && (() => { const s = iconSize(f.echelon, ICON); return <rect className="of-ring" x={-s.w / 2 - 1} y={-s.top - 0.6} width={s.w + 2} height={s.top + s.h / 2 + 1.4} rx={1} />; })()}
+                      <UnitIcon echelon={f.echelon} branch={f.branch} state={ghost ? "ghost" : "solid"} scale={ICON} />
                     </g>
                     <text className="of-text" textAnchor={anchor}>
                       {lines.map((l, i) => { y += l.size * 1.18; return <tspan key={i} x={tx} y={y - l.size * 0.28} className={l.cls} style={{ fontSize: `${l.size}px` }}>{l.text}</tspan>; })}

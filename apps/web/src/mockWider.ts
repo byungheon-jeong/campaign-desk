@@ -172,27 +172,27 @@ export const mockTheatre: Theatre = {
   ],
   forces: [
     { id: "f-wellington", name: "Wellington's army", side: "allied", commander: "Lord Wellington", strengthText: "about 38,000", lon: -7.42, lat: 40.36, stance: "advancing",
-      heading: [[-7.09, 40.36], [-6.8, 40.5], [-6.53, 40.6]], note: "Following Masséna to the frontier. The whole army should be up on the Côa on the 28th.", scale: "both", tacticalUnitIds: [], certainty: "certain" },
+      heading: [[-7.09, 40.36], [-6.8, 40.5], [-6.53, 40.6]], note: "Following Masséna to the frontier. The whole army should be up on the Côa on the 28th.", scale: "both", echelon: "army", branch: "infantry", tacticalUnitIds: [], certainty: "certain" },
     { id: "f-reynier", name: "Reynier's corps", side: "french", commander: "General Reynier", strengthText: "about 9,500", lon: -7.07, lat: 40.33, stance: "holding",
-      heading: [], note: "The rearguard, holding Sabugal while the rest get away. It is the corps in front of Charles.", scale: "both", tacticalUnitIds: ["reynier"], certainty: "probable", asOfText: "Reported 3 hours ago by scouts on the ridge" },
+      heading: [], note: "The rearguard, holding Sabugal while the rest get away. It is the corps in front of Charles.", scale: "both", echelon: "army", branch: "infantry", tacticalUnitIds: ["reynier"], certainty: "probable", asOfText: "Reported 3 hours ago by scouts on the ridge" },
     { id: "f-massena", name: "Masséna's main body", side: "french", commander: "Marshal Masséna", strengthText: "perhaps 30,000", lon: -6.78, lat: 40.5, stance: "retreating",
-      heading: [[-6.53, 40.6], [-6.1, 40.8], [-5.66, 40.97]], note: "Ney's and Junot's corps, hungry and short of horses, falling back on their magazines. Where each corps stands today is not known.", scale: "both", tacticalUnitIds: ["ney", "junot"], certainty: "guess", asOfText: "Junot by a report 18 hours old; Ney not seen for two days" },
+      heading: [[-6.53, 40.6], [-6.1, 40.8], [-5.66, 40.97]], note: "Ney's and Junot's corps, hungry and short of horses, falling back on their magazines. Where each corps stands today is not known.", scale: "both", echelon: "army", branch: "infantry", tacticalUnitIds: ["ney", "junot"], certainty: "guess", asOfText: "Junot by a report 18 hours old; Ney not seen for two days" },
     { id: "f-mina", name: "The guerrillas of Navarre", side: "allied", commander: "Espoz y Mina", strengthText: "some 3,000", lon: -1.75, lat: 42.55, stance: "raiding",
-      heading: [[-2.3, 42.6], [-2.75, 42.9]], note: "They fall on the convoys on the great road from France and vanish into the hills.", scale: "both", tacticalUnitIds: [], certainty: "probable" },
+      heading: [[-2.3, 42.6], [-2.75, 42.9]], note: "They fall on the convoys on the great road from France and vanish into the hills.", scale: "both", echelon: "irregulars", branch: "infantry", tacticalUnitIds: [], certainty: "probable" },
     { id: "f-bessieres", name: "Army of the North", side: "french", commander: "Marshal Bessières", strengthText: "about 12,000 to spare", lon: -4.72, lat: 41.65, stance: "advancing",
-      heading: [[-5.1, 41.4], [-5.45, 41.12]], note: "Asked to bring cavalry, guns and food to Masséna. He is slow to come.", scale: "both", tacticalUnitIds: [], certainty: "probable" },
+      heading: [[-5.1, 41.4], [-5.45, 41.12]], note: "Asked to bring cavalry, guns and food to Masséna. He is slow to come.", scale: "both", echelon: "army", branch: "infantry", tacticalUnitIds: [], certainty: "probable" },
     { id: "f-beresford", name: "Beresford's corps", side: "allied", commander: "Marshal Beresford", strengthText: "about 20,000", lon: -7.75, lat: 39.15, stance: "advancing",
-      heading: [[-7.3, 39.0], [-6.97, 38.88]], note: "Sent south to drive the French from Campo Maior and lay siege to Badajoz.", scale: "both", tacticalUnitIds: [], certainty: "certain" },
+      heading: [[-7.3, 39.0], [-6.97, 38.88]], note: "Sent south to drive the French from Campo Maior and lay siege to Badajoz.", scale: "both", echelon: "corps", branch: "infantry", tacticalUnitIds: [], certainty: "certain" },
     { id: "f-mortier", name: "Mortier's corps", side: "french", commander: "Marshal Mortier", strengthText: "about 11,000", lon: -6.8, lat: 38.82, stance: "garrison",
-      heading: [], note: "Holds Badajoz and the country round it.", scale: "both", tacticalUnitIds: [], certainty: "probable" },
+      heading: [], note: "Holds Badajoz and the country round it.", scale: "both", echelon: "corps", branch: "infantry", tacticalUnitIds: [], certainty: "probable" },
     { id: "f-soult", name: "Army of the South", side: "french", commander: "Marshal Soult", strengthText: "about 25,000 across Andalusia", lon: -5.8, lat: 37.55, stance: "holding",
-      heading: [], note: "Back in Seville after taking Badajoz. He must watch Cádiz, Granada and Estremadura at once.", scale: "both", tacticalUnitIds: [], certainty: "probable" },
+      heading: [], note: "Back in Seville after taking Badajoz. He must watch Cádiz, Granada and Estremadura at once.", scale: "both", echelon: "army", branch: "infantry", tacticalUnitIds: [], certainty: "probable" },
     { id: "f-victor", name: "Victor's corps", side: "french", commander: "Marshal Victor", strengthText: "about 19,000", lon: -6.05, lat: 36.62, stance: "besieging",
-      heading: [], note: "Before Cádiz for more than a year. Beaten at Barrosa on 5 March, but the lines still stand.", scale: "both", tacticalUnitIds: [], certainty: "certain" },
+      heading: [], note: "Before Cádiz for more than a year. Beaten at Barrosa on 5 March, but the lines still stand.", scale: "both", echelon: "corps", branch: "infantry", tacticalUnitIds: [], certainty: "certain" },
     { id: "f-cadiz", name: "Garrison of Cádiz", side: "allied", commander: "General Graham and the Spanish", strengthText: "about 26,000", lon: -6.29, lat: 36.5, stance: "besieged",
-      heading: [], note: "Safe behind the water so long as the navy holds the bay.", scale: "both", tacticalUnitIds: [], certainty: "certain" },
+      heading: [], note: "Safe behind the water so long as the navy holds the bay.", scale: "both", echelon: "garrison", branch: "infantry", tacticalUnitIds: [], certainty: "certain" },
     { id: "f-suchet", name: "Army of Aragon", side: "french", commander: "General Suchet", strengthText: "about 20,000", lon: -0.3, lat: 41.45, stance: "advancing",
-      heading: [[0.45, 41.25], [1.25, 41.12]], note: "Tortosa fell in January. Tarragona is next.", scale: "both", tacticalUnitIds: [], certainty: "probable" },
+      heading: [[0.45, 41.25], [1.25, 41.12]], note: "Tortosa fell in January. Tarragona is next.", scale: "both", echelon: "army", branch: "infantry", tacticalUnitIds: [], certainty: "probable" },
   ],
   focus: { lon: -7.09, lat: 40.33, label: "The Côa above Sabugal" },
 };
@@ -221,6 +221,18 @@ const EUROPE: LL[][] = [
   [[8.2, 40.9], [9.7, 41.2], [9.6, 39.1], [8.5, 39.0], [8.2, 40.9]],
   [[8.6, 42.5], [9.5, 43.0], [9.5, 41.4], [8.7, 41.6], [8.6, 42.5]],
   [[11.2, 55.7], [12.6, 56.0], [12.3, 55.0], [11.2, 55.2], [11.2, 55.7]],
+];
+
+/** A few lands, very roughly, so the mock shows the shading. */
+const LANDS: NonNullable<Strategic["europe"]>["lands"] = [
+  { name: "France", powerId: "pw-france", rings: [[[-1.8, 43.4], [-1.2, 44.7], [-1.1, 45.7], [-2.2, 47.2], [-4.6, 48.4], [-1.6, 48.65], [0.1, 49.5], [1.6, 50.9], [4.3, 52.2], [6.9, 53.5], [8.2, 49.0], [7.5, 47.6], [6.2, 46.3], [7.5, 43.75], [5.0, 43.35], [3.1, 43.1], [3.2, 42.4], [-1.8, 43.4]]] },
+  { name: "Spain", powerId: "pw-spain", rings: [[[-5.6, 36.0], [-7.4, 37.2], [-7.0, 38.2], [-7.0, 39.7], [-6.2, 41.6], [-8.7, 41.9], [-9.3, 43.0], [-8.0, 43.7], [-1.8, 43.4], [3.2, 42.4], [2.2, 41.35], [-0.3, 39.45], [-0.7, 37.6], [-2.2, 36.72], [-5.6, 36.0]]] },
+  { name: "Portugal", powerId: "pw-portugal", rings: [[[-7.4, 37.2], [-9.0, 37.0], [-8.8, 38.4], [-9.5, 38.8], [-8.7, 41.9], [-6.2, 41.6], [-7.0, 39.7], [-7.0, 38.2], [-7.4, 37.2]]] },
+  { name: "Great Britain", powerId: "pw-britain", rings: [EUROPE[3]!] },
+  { name: "Ireland", powerId: "pw-britain", rings: [EUROPE[4]!] },
+  { name: "Sicily", powerId: "pw-sicily", rings: [EUROPE[6]!] },
+  { name: "Germany", powerId: "pw-rhine", rings: [[[6.9, 53.5], [8.6, 53.9], [11.0, 54.1], [12.0, 50.3], [13.0, 48.5], [10.0, 47.5], [7.5, 47.6], [8.2, 49.0], [6.9, 53.5]]] },
+  { name: "Austria", powerId: "pw-austria", rings: [[[13.0, 48.5], [12.0, 50.3], [18.5, 49.8], [22.5, 48.5], [21.0, 46.0], [16.0, 46.5], [10.0, 47.5], [13.0, 48.5]]] },
 ];
 
 export const mockStrategic: Strategic = {
@@ -266,7 +278,7 @@ export const mockStrategic: Strategic = {
     { id: "pw-sweden", name: "Sweden", lon: 15.5, lat: 60.0, stance: "neutral", note: "At war with Britain on paper. A French marshal is now its crown prince." },
     { id: "pw-turkey", name: "Ottoman Empire", lon: 29.5, lat: 39.5, stance: "neutral", note: "At war with Russia on the Danube since 1806." },
   ],
-  europe: { bounds: { west: -11.5, south: 34.5, east: 40, north: 62.5 }, coast: EUROPE },
+  europe: { bounds: { west: -11.5, south: 34.5, east: 40, north: 62.5 }, coast: EUROPE, lands: LANDS },
   divergences: [
     { id: "d-charles", when: "1808", sortDate: "1808-08-01T00:00", topic: "Charles himself", otl: "No such officer served on Wellington's staff.", ittl: "Charles lands with the army in Portugal and serves through every campaign since.", consequence: "Everything below follows from what he does.", basis: "settled" },
     { id: "d-bussaco", when: "27 September 1810", sortDate: "1810-09-27T06:00", topic: "Bussaco", otl: "Wellington beat off Masséna's attack on the ridge, then fell back when the French found a road round his left.", ittl: "The same battle and the same retreat. Charles carried Craufurd's message along the ridge under fire.", consequence: "He is taken on to the staff.", basis: "played" },

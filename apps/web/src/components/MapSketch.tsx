@@ -5,6 +5,7 @@ import { MARKER_KIND_WORDS, TIER_MEANS, TIER_WORDS, ageShort, crossingWords, mar
 import { buildLayout, crossingAt, routeRun, shortName, type Box, type GroundLabel, type Label } from "../mapLayout.ts";
 import { RELIEF_WORDS, SHOWN_BY_RELIEF, TERRAIN_WORDS, polyPath, type TerrainKind } from "../terrain.ts";
 import { useTheme } from "../theme.ts";
+import { ECHELONS, ECHELON_WORDS, UnitIcon, iconSize, type IconState } from "./UnitIcon.tsx";
 import { buildRelief, groundAt, heightAt, taperPath, validElevation, type Frame } from "../relief.ts";
 
 type Pt = [number, number];
@@ -67,15 +68,13 @@ function MarkerShape({ m, many, hatch }: { m: MapMarker; many?: boolean; hatch: 
   const tier = tierOf(m);
   return (
     <g className={`mk side-${m.side} kind-${m.kind} tier-${tier}`}>
-      {many && <rect x={-1.5} y={-2.3} width={4.6} height={3} rx={0.5} className="mk-back" />}
-      {tier === "likely" && <rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className="mk-under" />}
-      <rect x={-2.3} y={-1.5} width={4.6} height={3} rx={0.5} className={tier === "clear" ? "mk-solid" : tier === "likely" ? "mk-likely" : "mk-ghost"}
-            style={tier === "likely" ? { fill: `url(#${hatch}-${m.side})` } : undefined} />
-      {tier === "unknown" && <text className="mk-q" y={0.95} textAnchor="middle">?</text>}
+      <UnitIcon echelon={m.echelon ?? "brigade"} branch={m.branch ?? "infantry"} state={ICON_STATE[tier]} hatchFill={`url(#${hatch}-${m.side})`} many={many} />
     </g>
   );
 }
 
+const ICON_STATE: Record<Tier, IconState> = { clear: "solid", likely: "likely", unknown: "ghost" };
+const ARM_WORDS = { infantry: "Foot", cavalry: "Horse", artillery: "Guns", mixed: "Foot and horse" } as const;
 const SIDES = ["allied", "french", "neutral"] as const;
 const TIERS: Tier[] = ["clear", "likely", "unknown"];
 /** A patch of watched ground thins as its news ages: whole for a few hours, a third of itself after a day. */
@@ -342,6 +341,11 @@ export function MapSketch({ view, tabs }: { view: PlayerView; tabs?: ReactNode }
         )}
 
         <g clipPath={`url(#${clipId})`}>
+          {lay.areas.map((a) => (
+            <path key={`a-${a.marker.id}`} className={`drift drift-area side-${a.marker.side}`} d={a.d} fillRule="evenodd">
+              <title>{`${a.marker.label} could be anywhere in this area by now (${a.marker.ageHours < 0.75 ? "last word just now" : `last word ${ageShort(a.marker.ageHours)} ago`}).`}</title>
+            </path>
+          ))}
           {lay.drifts.map((d) => (
             <circle key={`d-${d.marker.id}`} className={`drift side-${d.marker.side}${d.ringOnly ? " ring-only" : ""}`} cx={d.x} cy={d.y} r={d.r}>
               <title>{d.marker.driftRadius > 0 ? `${d.marker.label} could be anywhere inside this ring by now.` : `${d.marker.label}: somewhere about here, if at all.`}</title>
@@ -454,7 +458,7 @@ export function MapSketch({ view, tabs }: { view: PlayerView; tabs?: ReactNode }
                aria-label={words} onClick={pick(itemSel(it))} onKeyDown={keyPick(itemSel(it))}>
               <title>{words}</title>
               <g transform={`translate(${it.cx} ${it.cy})`}>
-                {on && <rect x={-3.1} y={-2.9} width={6.6} height={5.2} rx={0.9} className="mk-ring" />}
+                {on && (() => { const s = iconSize(m.echelon ?? "brigade"); return <rect x={-s.w / 2 - 0.8} y={-s.top - 0.8} width={s.w + 1.6 + (many ? 0.8 : 0)} height={s.top + s.h / 2 + 1.6} rx={0.9} className="mk-ring" />; })()}
                 <MarkerShape m={m} many={many} hatch={hatchId} />
               </g>
               {it.text && !it.text.hidden && <rect className="hit" x={it.text.box.x0} y={it.text.box.y0} width={it.text.box.x1 - it.text.box.x0} height={it.text.box.y1 - it.text.box.y0} />}
@@ -469,11 +473,12 @@ export function MapSketch({ view, tabs }: { view: PlayerView; tabs?: ReactNode }
           {lay.off.map((o) => {
             const m = o.item.markers[0]!;
             const ring = lay.drifts.find((d) => d.marker.id === m.id);
+            const area = lay.areas.some((a) => a.marker.id === m.id);
             return (
               <li key={o.item.id} className={`side-${m.side}`}>
                 <button type="button" onClick={pick(itemSel(o.item))} aria-pressed={itemOn(o.item)}>
                   <svg viewBox="-3 -2 6 4" aria-hidden="true"><path d="M 1.9 0 L -1.3 -1.5 L -0.5 0 L -1.3 1.5 Z" transform={`rotate(${o.angle})`} /></svg>
-                  <span>{o.line}{ring ? "; it could be as near as the faint dashed ring" : ""}.</span>
+                  <span>{o.line}{area ? "; the dashed area shows where it could be by now" : ring ? "; it could be as near as the faint dashed ring" : ""}.</span>
                 </button>
               </li>
             );
@@ -512,7 +517,9 @@ export function MapSketch({ view, tabs }: { view: PlayerView; tabs?: ReactNode }
             <strong>{selMarker.label}</strong> <span className="tag">{MARKER_KIND_WORDS[selMarker.kind]}</span>
             <div>{selMarker.strengthText ? `Strength: ${selMarker.strengthText}.` : "Strength unknown."}</div>
             <div className={`tier-line tier-${tierOf(selMarker)}`}>{tierSentence(selMarker)}</div>
-            {tierOf(selMarker) === "unknown" && <div className="quiet">{selMarker.driftRadius > 0 ? "The dashed ring shows how far it could have moved since." : "The dashed ring is only \"somewhere about here\"."}</div>}
+            {(selMarker.driftArea ?? []).length > 0
+              ? <div className="quiet">The dashed area shows how far it could have marched since the last report. It runs out along the roads, stops at the river where there is no crossing, and hardly spreads over steep or wooded ground.</div>
+              : tierOf(selMarker) === "unknown" && <div className="quiet">{selMarker.driftRadius > 0 ? "The dashed ring shows how far it could have moved since." : "The dashed ring is only \"somewhere about here\"."}</div>}
           </>
         )}
         {selGroup && (
@@ -573,11 +580,26 @@ export function MapSketch({ view, tabs }: { view: PlayerView; tabs?: ReactNode }
         <li><svg viewBox="-3 -2 6 4" className="crossing is-bridge">{BRIDGE_MARK}</svg>Bridge</li>
         <li><svg viewBox="-3 -2 6 4" className="crossing is-ford">{FORD_MARK}</svg>Ford</li>
       </ul>
+      {(() => {
+        const present = ECHELONS.filter((e) => view.markers.some((m) => (m.echelon ?? "brigade") === e));
+        const arms = (["infantry", "cavalry", "artillery", "mixed"] as const).filter((b) => view.markers.some((m) => (m.branch ?? "infantry") === b));
+        if (!present.length) return null;
+        return (
+          <ul className="map-legend unit-legend" aria-label="Key to the unit symbols">
+            <li className="legend-head">Size</li>
+            {present.map((e) => <li key={e}><svg viewBox="-4 -4.2 8 7" className="side-neutral ui-key" aria-hidden="true"><UnitIcon echelon={e} /></svg>{ECHELON_WORDS[e]}</li>)}
+            {arms.length > 1 && <li className="legend-break" aria-hidden="true" />}
+            {arms.length > 1 && <li className="legend-head">Arm</li>}
+            {arms.length > 1 && arms.map((b) => <li key={b}><svg viewBox="-4 -4.2 8 7" className="side-neutral ui-key" aria-hidden="true"><UnitIcon echelon="brigade" branch={b} /></svg>{ARM_WORDS[b]}</li>)}
+          </ul>
+        );
+      })()}
       <ul className="map-legend fog-legend" aria-label="Key to the fog of war">
         <li className="legend-head">How sure</li>
         {TIERS.map((t) => (
           <li key={t}><svg viewBox="-3 -2 6 4" className="side-neutral" aria-hidden="true"><TierSwatch tier={t} hatch={hatchId} /></svg><span><b>{TIER_WORDS[t]}</b>: {TIER_MEANS[t]}</span></li>
         ))}
+        {lay.areas.length > 0 && <li><svg viewBox="-4 -2.5 8 5" className="side-neutral" aria-hidden="true"><path className="drift drift-area" d="M -3.4 0.6 Q -3 -1.8 -0.6 -1.2 Q 1.6 -2.4 3.4 -1 Q 3.2 1.2 0.4 1 Q -1.6 2.2 -3.4 0.6 Z" /></svg><span>The dashed area shows how far it could have marched since the last report; it runs out along the roads</span></li>}
         {sight.length > 0 && (
           <>
             <li className="legend-break" aria-hidden="true" /><li className="legend-head">The ground</li>

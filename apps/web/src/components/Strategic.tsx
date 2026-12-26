@@ -1,5 +1,5 @@
 /** The strategic sheet: the war at large, its politics, and how this timeline differs from real history. */
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useId, useMemo, useState, type KeyboardEvent } from "react";
 import type { Strategic } from "@desk/contracts";
 import { hits, isClosed, linePath, projection, textWidth, type Box } from "../geo.ts";
 import { gameTimeWords } from "../words.ts";
@@ -66,6 +66,12 @@ function EuropeMap({ s }: { s: Strategic }) {
       return { p, x, y, ...fit };
     });
   }, [s.powers, proj]);
+  const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
+  const lands = useMemo(() => (s.europe?.lands ?? []).map((l) => {
+    const power = l.powerId ? s.powers.find((p) => p.id === l.powerId) : undefined;
+    return { name: l.name, power, d: l.rings.map((ring) => linePath(ring.map(([lon, lat]) => proj.to(lon, lat)), true)).join(" ") };
+  }), [s.europe?.lands, s.powers, proj]);
+  const shaded = lands.length > 0;
   const chosen = s.powers.find((p) => p.id === sel);
   const present = STANCE_ORDER.filter((st) => s.powers.some((p) => p.stance === st));
   const keyPick = (id: string) => (e: KeyboardEvent) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSel(id); } };
@@ -73,8 +79,29 @@ function EuropeMap({ s }: { s: Strategic }) {
     <figure className="eu">
       <svg viewBox={`0 0 ${EW} ${proj.H.toFixed(2)}`} role="img" aria-label="The powers of Europe and where each stands" onClick={() => setSel(null)}>
         <rect className="eu-sea" x={0} y={0} width={EW} height={proj.H} />
+        <defs>
+          <pattern id={`occ${uid}`} className="eu-hatch pw-occupied" width={1.6} height={1.6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect className="eu-hatch-bg" width={1.6} height={1.6} /><rect className="eu-hatch-bar" width={0.7} height={1.6} />
+          </pattern>
+          <pattern id={`rev${uid}`} className="eu-hatch pw-in_revolt" width={1.6} height={1.6} patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <rect className="eu-hatch-bg" width={1.6} height={1.6} /><rect className="eu-hatch-bar" width={0.7} height={1.6} />
+          </pattern>
+        </defs>
         {(s.europe?.coast ?? []).map((ring, i) => (
-          <path key={i} className={isClosed(ring) ? "eu-land" : "eu-coast"} d={linePath(ring.map(([lon, lat]) => proj.to(lon, lat)), isClosed(ring))} />
+          <path key={i} className={isClosed(ring) ? `eu-land${shaded ? " eu-under" : ""}` : "eu-coast"} d={linePath(ring.map(([lon, lat]) => proj.to(lon, lat)), isClosed(ring))} />
+        ))}
+        {lands.map((l, i) => {
+          const st = l.power?.stance;
+          const fill = st === "occupied" ? `url(#occ${uid})` : st === "in_revolt" ? `url(#rev${uid})` : undefined;
+          return (
+            <path key={`${l.name}:${i}`} className={`eu-shade eu-st-${st ?? "none"}${l.power && sel === l.power.id ? " on" : ""}`} d={l.d} style={fill ? { fill } : undefined}
+                  onClick={l.power ? (e) => { e.stopPropagation(); setSel(l.power!.id); } : undefined}>
+              <title>{l.power ? `${l.name}: ${l.power.name}, ${STANCE_WORDS[l.power.stance].toLowerCase()}` : l.name}</title>
+            </path>
+          );
+        })}
+        {shaded && (s.europe?.coast ?? []).map((ring, i) => (
+          <path key={`c${i}`} className="eu-coast eu-coast-top" d={linePath(ring.map(([lon, lat]) => proj.to(lon, lat)), isClosed(ring))} />
         ))}
         {lay.map(({ p, x, y, tx, ty, anchor }) => (
           <g key={p.id} className={`pw pw-${p.stance}${sel === p.id ? " on" : ""}`} tabIndex={0} role="button" aria-label={`${p.name}: ${STANCE_WORDS[p.stance]}. ${p.note}`}
@@ -88,7 +115,12 @@ function EuropeMap({ s }: { s: Strategic }) {
         <rect className="eu-frame" x={0.15} y={0.15} width={EW - 0.3} height={proj.H - 0.3} />
       </svg>
       <ul className="map-legend eu-legend" aria-label="Key to the powers">
-        {present.map((st) => <li key={st} className={`pw pw-${st}`}><svg viewBox="-3 -3 6 6" aria-hidden="true"><PowerMark stance={st} /></svg>{STANCE_WORDS[st]}</li>)}
+        {present.map((st) => (
+          <li key={st} className={`pw pw-${st}`}>
+            {shaded && <svg viewBox="-4 -3 8 6" className="eu-swatch" aria-hidden="true"><rect className={`eu-shade eu-st-${st}`} x={-3.6} y={-2.6} width={7.2} height={5.2} style={st === "occupied" ? { fill: `url(#occ${uid})` } : st === "in_revolt" ? { fill: `url(#rev${uid})` } : undefined} /></svg>}
+            <svg viewBox="-3 -3 6 6" aria-hidden="true"><PowerMark stance={st} /></svg>{STANCE_WORDS[st]}
+          </li>
+        ))}
       </ul>
       <div className="eu-info" aria-live="polite">
         {chosen ? <><strong>{chosen.name}</strong> <span className="tag">{STANCE_WORDS[chosen.stance]}</span><div>{chosen.note}</div></> : <span className="quiet">Click a power to see where it stands.</span>}

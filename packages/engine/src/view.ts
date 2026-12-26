@@ -2,6 +2,8 @@ import { PlayerView } from "@desk/contracts";
 import type { Belief, MapMarker, MarkerKind, Place, Unit, ViewBelief, ViewPerson, ViewUnit, World } from "@desk/contracts";
 import { formatGameTime, hoursBetween, hoursOfDaylightLeft, isNight, minuteOfDay } from "./time.ts";
 import { buildSight, theatreForView, tierOf } from "./fog.ts";
+import { branchOfComposition, branchOfWords, echelonOfMen, echelonOfWords } from "./echelon.ts";
+import { reachArea } from "./reach.ts";
 import { commas, describeComposition, parseReturn, snapshotOf, sumGuns, sumMen, type Snapshot } from "./returns.ts";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -123,9 +125,14 @@ export function buildPlayerView(world: World): PlayerView {
       confidence: u.underEye ? "certain" : "probable",
       tier: tierOf({ own: true, underEye: u.underEye }),
       driftRadius: 0,
+      driftArea: [],
+      // His own units: he knows what they are. Numbers are the view's own (exact under his eye, else as last returned).
+      echelon: world.units.find((t) => t.id === u.id)!.echelon ?? echelonOfMen(u.totalMen),
+      branch: branchOfComposition(u.composition),
     });
   }
   const unitsById = new Map(world.units.map((u) => [u.id, u]));
+  const drifting: { id: string; from: [number, number]; hours: number; echelon: MapMarker["echelon"]; branch: MapMarker["branch"] }[] = [];
   const mySide = me?.side ?? ownUnits[0]?.side;
   for (const b of beliefs) {
     if (b.subject.kind !== "unit" || b.placeId === undefined) continue;
@@ -139,10 +146,17 @@ export function buildPlayerView(world: World): PlayerView {
     else if (b.basis === "saw" && b.ageHours < 1) kind = "seen";
     else kind = "reported";
     const st = strengthText(b);
+    // Rank and arm come from the name it goes by, the report's own words and the reported strength: never from the true numbers.
+    const label = subjectUnit?.name ?? b.statement;
+    const words = `${label} ${b.statement}`;
+    const echelon = echelonOfWords(words) ?? (b.strength ? echelonOfMen(b.strength.best) : undefined) ?? subjectUnit?.echelon ?? "brigade";
+    const branch = branchOfWords(words);
+    const otherSide = subjectUnit === undefined || subjectUnit.side !== mySide;
+    if ((otherSide || kind === "lost") && kind !== "seen" && b.ageHours > 0.25) drifting.push({ id: `belief:${b.id}`, from: [place.x, place.y], hours: b.ageHours, echelon, branch });
     markers.push({
       id: `belief:${b.id}`,
       // The label is the name the unit goes by. Its strength, place and purpose come only from the belief.
-      label: subjectUnit?.name ?? b.statement,
+      label,
       side: subjectUnit?.side ?? "neutral",
       kind,
       placeId: place.id,
@@ -155,6 +169,9 @@ export function buildPlayerView(world: World): PlayerView {
       // A unit counts as of his own side only when it is a known unit on the side he serves.
       tier: tierOf({ own: false, confidence: b.confidence, basis: b.basis, ageHours: b.ageHours, staleAfterHours: b.staleAfterHours, lost: b.state === "lost", otherSidePosition: subjectUnit === undefined || subjectUnit.side !== mySide }),
       driftRadius: kind === "stale" || kind === "lost" ? round2(Math.min(DRIFT_MAX, b.ageHours * DRIFT_UNITS_PER_HOUR)) : 0,
+      driftArea: [],
+      echelon,
+      branch,
     });
   }
 
@@ -204,6 +221,11 @@ export function buildPlayerView(world: World): PlayerView {
       const shown = knownCrossing ?? crossing;
       return { ...rest, ...(shown ? { crossing: { ...shown } } : {}) };
     });
+  // Where each force he has no fresh word of could have got to, over the ground and the crossings as he knows them.
+  for (const d of drifting) {
+    const m = markers.find((x) => x.id === d.id);
+    if (m) m.driftArea = reachArea({ map: world.map, places, routes, from: d.from, hours: d.hours, echelon: d.echelon, branch: d.branch });
+  }
   const letters = world.letters.filter((l) => l.status === "arrived" && l.to === world.player.personId);
 
   /* fog of war: watched ground, from his own units and his beliefs only */

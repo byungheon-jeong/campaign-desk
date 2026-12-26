@@ -51,6 +51,21 @@ const BROOKS: Record<string, XY[]> = {
 };
 const RIDGE: XY[] = [[73, 27], [75.5, 39], [74.5, 51], [77, 63], [75.5, 75]];
 
+/** A hand-made uncertainty area: a band along a road, widest where the formation was last reported. */
+function alongRoad(line: XY[], thin: number, wide: number): XY[] {
+  const mid = (line.length - 1) / 2;
+  const half = (i: number) => thin + (wide - thin) * Math.max(0, 1 - Math.abs(i - mid) / (mid || 1));
+  const left: XY[] = [], right: XY[] = [];
+  line.forEach((p, i) => {
+    const a = line[Math.max(0, i - 1)]!, b = line[Math.min(line.length - 1, i + 1)]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len, h = half(i);
+    left.push([p[0] + nx * h, p[1] + ny * h]);
+    right.push([p[0] - nx * h, p[1] - ny * h]);
+  });
+  return [...left, ...right.reverse()];
+}
+
 function nearRun(run: XY[], x: number, y: number): { d: number; t: number } {
   let d = Infinity, t = 0;
   for (let i = 0; i < run.length - 1; i++) {
@@ -243,14 +258,14 @@ const view0: PlayerView = {
     { id: "r-guarda", path: [[21.5, 21], [24.5, 25.5], [24, 31], [26.5, 36], [26, 41.5], [28, 46]], from: "guarda-road", to: "barn", miles: 9, kind: "road", knownToPlayer: true },
   ],
   markers: [
-    { id: "m-brigade", label: "Taylor's brigade", side: "allied", kind: "own", placeId: "wood", x: 61, y: 54, strengthText: "430 rifles, 640 horse, 4 guns", ageHours: 0, source: "own eyes", confidence: "certain", tier: "clear", driftRadius: 0 },
-    { id: "m-ormsby", label: "Ormsby", side: "allied", kind: "own_detached", placeId: "ford", x: 51.5, y: 71, strengthText: "12 riflemen", ageHours: 2, source: "a runner from the ford", confidence: "certain", tier: "clear", driftRadius: 0 },
-    { id: "m-sanchez", label: "Sánchez", side: "allied", kind: "own_detached", placeId: "sanchez-camp", x: 72, y: 86, strengthText: "about 200 lancers", ageHours: 6, source: "his own letter", confidence: "probable", tier: "likely", driftRadius: 0 },
-    { id: "m-wellington", label: "Wellington", side: "allied", kind: "reported", placeId: "barn", x: 29, y: 50, strengthText: "the leading divisions; the rest come up tomorrow", ageHours: 19, source: "Lord Wellington, in person", confidence: "probable", tier: "likely", driftRadius: 0 },
-    { id: "m-patrol", label: "Dragoon patrol", side: "french", kind: "seen", placeId: "wood", x: 61, y: 54, strengthText: "about 80 dragoons", ageHours: 0, source: "own eyes", confidence: "certain", tier: "clear", driftRadius: 0 },
-    { id: "m-reynier", label: "Reynier", side: "french", kind: "reported", placeId: "sabugal", x: 52, y: 35, strengthText: "about 9,500", ageHours: 3, source: "scouts on the ridge", confidence: "probable", tier: "likely", driftRadius: 0 },
-    { id: "m-junot", label: "Junot", side: "french", kind: "stale", placeId: "east-road", x: 86, y: 66, strengthText: "perhaps 8,000", ageHours: 18, source: "a scout who watched their fires", confidence: "guess", tier: "unknown", driftRadius: 11 },
-    { id: "m-ney", label: "Ney", side: "french", kind: "lost", placeId: "alfaiates", x: 86, y: 32, ageHours: 51, source: "a muleteer", confidence: "rumour", tier: "unknown", driftRadius: 0 },
+    { id: "m-brigade", echelon: "brigade", branch: "mixed", driftArea: [], label: "Taylor's brigade", side: "allied", kind: "own", placeId: "wood", x: 61, y: 54, strengthText: "430 rifles, 640 horse, 4 guns", ageHours: 0, source: "own eyes", confidence: "certain", tier: "clear", driftRadius: 0 },
+    { id: "m-ormsby", echelon: "detachment", branch: "infantry", driftArea: [], label: "Ormsby", side: "allied", kind: "own_detached", placeId: "ford", x: 51.5, y: 71, strengthText: "12 riflemen", ageHours: 2, source: "a runner from the ford", confidence: "certain", tier: "clear", driftRadius: 0 },
+    { id: "m-sanchez", echelon: "irregulars", branch: "cavalry", driftArea: [], label: "Sánchez", side: "allied", kind: "own_detached", placeId: "sanchez-camp", x: 72, y: 86, strengthText: "about 200 lancers", ageHours: 6, source: "his own letter", confidence: "probable", tier: "likely", driftRadius: 0 },
+    { id: "m-wellington", echelon: "army", branch: "infantry", driftArea: [], label: "Wellington", side: "allied", kind: "reported", placeId: "barn", x: 29, y: 50, strengthText: "the leading divisions; the rest come up tomorrow", ageHours: 19, source: "Lord Wellington, in person", confidence: "probable", tier: "likely", driftRadius: 0 },
+    { id: "m-patrol", echelon: "detachment", branch: "cavalry", driftArea: [], label: "Dragoon patrol", side: "french", kind: "seen", placeId: "wood", x: 61, y: 54, strengthText: "about 80 dragoons", ageHours: 0, source: "own eyes", confidence: "certain", tier: "clear", driftRadius: 0 },
+    { id: "m-reynier", echelon: "corps", branch: "infantry", driftArea: [alongRoad([[45, 28], [49, 32], [52, 35], [57, 34.5], [63, 33], [70, 32.5]], 2.2, 3.4)], label: "Reynier", side: "french", kind: "reported", placeId: "sabugal", x: 52, y: 35, strengthText: "about 9,500", ageHours: 3, source: "scouts on the ridge", confidence: "probable", tier: "likely", driftRadius: 0 },
+    { id: "m-junot", echelon: "corps", branch: "infantry", driftArea: [alongRoad([[69, 57.8], [76.5, 59.5], [83.5, 63.5], [86, 66], [87, 62.5], [88.5, 58], [87, 52.5], [88, 47], [86, 42], [87.5, 37]], 1.8, 4.2)], label: "Junot", side: "french", kind: "stale", placeId: "east-road", x: 86, y: 66, strengthText: "perhaps 8,000", ageHours: 18, source: "a scout who watched their fires", confidence: "guess", tier: "unknown", driftRadius: 11 },
+    { id: "m-ney", echelon: "corps", branch: "infantry", driftArea: [], label: "Ney", side: "french", kind: "lost", placeId: "alfaiates", x: 86, y: 32, ageHours: 51, source: "a muleteer", confidence: "rumour", tier: "unknown", driftRadius: 0 },
   ],
   sight: mockSight,
   theatre: mockTheatre,

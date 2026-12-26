@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { Strategic } from "@desk/contracts";
-import { EUROPE_BOUNDS, EUROPE_COAST } from "./geo.generated";
+import { EUROPE_BOUNDS, EUROPE_COAST, EUROPE_LANDS } from "./geo.generated";
 import { rawDivergences } from "./divergences";
 
 /**
@@ -109,7 +109,7 @@ export const rawStrategic: StrategicInput = {
   fronts,
   politics,
   powers,
-  europe: { bounds: EUROPE_BOUNDS, coast: EUROPE_COAST },
+  europe: { bounds: EUROPE_BOUNDS, coast: EUROPE_COAST, lands: EUROPE_LANDS },
   divergences: rawDivergences,
   watch: [
     "Whether Reynier is still at Sabugal on the 28th, and whether Junot's men can still fight.",

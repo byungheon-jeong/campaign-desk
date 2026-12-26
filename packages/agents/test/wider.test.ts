@@ -135,7 +135,7 @@ describe("the wider pictures and the referee", () => {
   it("gives the exact shape of each of the four effects, and each shape is one the contract accepts", () => {
     const p = REFEREE_SYSTEM;
     const shapes = [
-      '{"type":"update_theatre_force","forceId","name"?,"side"?,"commander"?,"strengthText"?,"lon"?,"lat"?,"stance"?,"heading"?:[[lon,lat],...],"note"?,"certainty"?,"remove"?}',
+      '{"type":"update_theatre_force","forceId","name"?,"side"?,"commander"?,"strengthText"?,"lon"?,"lat"?,"stance"?,"heading"?:[[lon,lat],...],"note"?,"certainty"?,"echelon"?,"branch"?,"remove"?}',
       '{"type":"set_theatre_place","placeId","held","note"?}',
       '{"type":"update_strategic","headline"?,"summary"?,"fronts"?:[{"id","name","situation","tide"}],"politics"?:[{"id","place","title","text"}],"watch"?:[...]}',
       '{"type":"note_divergence","divergence":{"id","when","sortDate","topic","otl","ittl","consequence"?,"basis"}}',

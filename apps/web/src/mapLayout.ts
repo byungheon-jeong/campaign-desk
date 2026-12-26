@@ -4,6 +4,7 @@
  * "View units" are SVG user units: the map is always 100 wide; text sizes are constant in them.
  */
 import type { MapMarker, PlayerView, Place } from "@desk/contracts";
+import { iconSize } from "./components/UnitIcon.tsx";
 import { ageShort, ageWords, tierOf } from "./words.ts";
 import { buildTerrain, inside, spline, type TerrainFeature, type TerrainShape } from "./terrain.ts";
 
@@ -45,6 +46,8 @@ export interface MarkerItem {
 export interface PlaceItem { place: Place; x: number; y: number; isHere: boolean; text: Label }
 export interface OffItem { item: MarkerItem; direction: string; line: string; ax: number; ay: number; angle: number; alongY: boolean; text?: Label }
 export interface DriftItem { marker: MapMarker; x: number; y: number; r: number; ringOnly: boolean }
+/** Where a formation could have got to since the last word: one path of smoothed outlines, in view units. */
+export interface AreaItem { marker: MapMarker; d: string }
 export interface Layout {
   mode: "close" | "whole";
   W: number;
@@ -56,6 +59,7 @@ export interface Layout {
   places: PlaceItem[];
   off: OffItem[];
   drifts: DriftItem[];
+  areas: AreaItem[];
   riverLabels: { id: string; text: Label }[];
   notes: Label[];
   terrain: TerrainShape[];
@@ -75,6 +79,29 @@ export interface Layout {
 export const CLOSE_RADIUS = 20;
 const MK_W = 4.6;
 const MK_H = 3;
+/** The counter's own footprint, pips and all: half-width, and how far it reaches above and below its centre. */
+function footprint(m: MapMarker | undefined): { hw: number; up: number; down: number } {
+  const s = iconSize(m?.echelon ?? "brigade");
+  return { hw: s.w / 2, up: s.top, down: s.h / 2 };
+}
+const boxOf = (cx: number, cy: number, m: MapMarker | undefined, pad: number): Box => {
+  const f = footprint(m);
+  return { x0: cx - f.hw - pad, y0: cy - f.up - pad, x1: cx + f.hw + pad, y1: cy + f.down + pad };
+};
+
+/** Corner-cutting on a closed ring: each round halves the staircase. */
+function chaikin(ring: Pt[], rounds: number): Pt[] {
+  let pts = ring;
+  for (let r = 0; r < rounds; r++) {
+    const out: Pt[] = [];
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i]!, b = pts[(i + 1) % pts.length]!;
+      out.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+    }
+    pts = out;
+  }
+  return pts;
+}
 
 /** Rough width of a run of text, in units of the font size. */
 function textWidth(text: string, size: number, bold?: boolean): number {
@@ -309,15 +336,15 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
     const mine = `place:${it.markers[0]!.placeId ?? ""}`;
     let best: Pt = steps[0]!, bestCost = Infinity;
     for (const [dx, dy] of steps) {
-      const box = around(it.ax + dx, it.ay + dy, MK_W / 2 + 0.5, MK_H / 2 + 0.5);
-      let cost = overlap(box, bounds) < (MK_W + 1) * (MK_H + 1) - 0.01 ? 50 : 0;
+      const box = boxOf(it.ax + dx, it.ay + dy, it.markers[0], 0.5);
+      let cost = overlap(box, bounds) < (box.x1 - box.x0) * (box.y1 - box.y0) - 0.01 ? 50 : 0;
       for (const s of solid) if (s.key !== mine) cost += overlap(box, s.box);
       if (cost < bestCost) { best = [dx, dy]; bestCost = cost; }
       if (cost === 0) break;
     }
     it.cx = it.ax + best[0];
     it.cy = it.ay + best[1];
-    const mkBox = around(it.cx, it.cy, MK_W / 2 + 0.4, MK_H / 2 + 0.4);
+    const mkBox = boxOf(it.cx, it.cy, it.markers[0], 0.4);
     if (it.markers.length > 1) { mkBox.x1 += 0.8; mkBox.y0 -= 0.8; }
     solid.push({ key: `mk:${it.id}`, box: mkBox });
   }
@@ -423,7 +450,7 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
     const full: Line[] = second ? [name, { text: second, size: 2.05, cls: "mk-sub" }] : [name];
     const oneLine: Line[] = [aged ? { ...name, text: `${it.label} · ${ageShort(m.ageHours)}` } : name];
     const wordings = mode === "close" || it.markers.length > 1 ? [full, oneLine, [name]] : [oneLine, wrap(oneLine[0]!), [name]];
-    const text = placeAny(around(it.cx, it.cy, MK_W / 2 + 0.3, MK_H / 2 + 0.3), wordings, { key: `mk:${it.id}`, required: mode === "close" });
+    const text = placeAny(boxOf(it.cx, it.cy, it.markers[0], 0.3), wordings, { key: `mk:${it.id}`, required: mode === "close" });
     it.text = text;
   }
 
@@ -466,8 +493,20 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
 
   // 5. Circles of doubt. A big one, or one centred off the sketch, is only a faint ring.
   const drifts: DriftItem[] = [];
+  const areas: AreaItem[] = [];
+  const n2 = (v: number) => (Math.round(v * 100) / 100).toString();
   for (const it of items) {
     for (const m of it.markers) {
+      // Where the engine has reckoned how far it could have marched, that area is drawn and no ring.
+      const rings = (m.driftArea ?? []).filter((r) => r.length >= 3);
+      if (rings.length) {
+        const d = rings.map((r) => {
+          const pts = chaikin(r.map(([x, y]) => project(x, y)), 3);
+          return `M ${pts.map((p) => `${n2(p[0])} ${n2(p[1])}`).join(" L ")} Z`;
+        }).join(" ");
+        areas.push({ marker: m, d });
+        continue;
+      }
       // Anything he is unsure of has a ring: as wide as it could have moved, or a plain "somewhere about here".
       const unknown = tierOf(m) === "unknown";
       if (!unknown && (m.kind !== "stale" || m.driftRadius <= 0)) continue;
@@ -581,5 +620,5 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
   }
 
   const busy = [...taken, ...solid.map((sd) => sd.box)];
-  return { mode, W, H, scale, project, inFrame, items, places, off, drifts, riverLabels, notes, terrain, terrainLabels, bankLabels, north, here: hereView?.pt, ox, oy, surveyed, busy };
+  return { mode, W, H, scale, project, inFrame, items, places, off, drifts, areas, riverLabels, notes, terrain, terrainLabels, bankLabels, north, here: hereView?.pt, ox, oy, surveyed, busy };
 }

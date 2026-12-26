@@ -110,7 +110,8 @@ function costField(input: ReachInput): Float32Array {
     stamp(road, line, 0.75, KIND_PACE[r.kind]);
     const c = r.crossing;
     const passable = !c || (branch === "cavalry" ? c.horse : echelon === "detachment" || echelon === "irregulars" ? c.foot || c.horse : c.foot && (c.guns || echelon === "brigade"));
-    if (passable) stamp(open, line, 0.75, 1);
+    // Only a route with a crossing goes over the water; one that merely ends on the bank does not.
+    if (c && passable) stamp(open, line, 0.75, 1);
   }
 
   const cost = new Float32Array(N * N);
@@ -159,7 +160,8 @@ function outlines(mask: Uint8Array): Pt[][] {
       if (lean.length >= 4) rings.push(lean.map(([x, y]) => [Math.min(100, Math.max(0, x)), Math.min(100, Math.max(0, y))]));
     }
   }
-  return rings.sort((a, b) => b.length - a.length);
+  const size = (r: Pt[]) => Math.abs(r.reduce((a, [x, y], i) => { const [nx, ny] = r[(i + 1) % r.length]!; return a + x * ny - nx * y; }, 0));
+  return rings.sort((a, b) => size(b) - size(a));
 }
 
 const cache = new Map<string, Pt[][]>();
@@ -173,7 +175,7 @@ export function reachArea(input: ReachInput): Pt[][] {
   if (kept) return kept;
 
   const cost = costField(input);
-  const time = new Float32Array(N * N).fill(Infinity);
+  const time = new Float64Array(N * N).fill(Infinity);
   // A small binary heap of [time, cell].
   const heap: [number, number][] = [];
   const push = (t: number, c: number) => {
@@ -204,7 +206,8 @@ export function reachArea(input: ReachInput): Pt[][] {
       if (Math.hypot(k - fx, j - fy) <= 1.5) { time[j * N + k] = 0; push(0, j * N + k); }
     }
   }
-  const usable = (c: number) => (Number.isFinite(cost[c]!) ? cost[c]! : 1e6);
+  // A start cell in the water (a force reported "at the ford") leaves at the pace of the ground it steps onto.
+  const usable = (c: number, n: number) => (Number.isFinite(cost[c]!) ? cost[c]! : cost[n]!);
   while (heap.length) {
     const [t, c] = pop();
     if (t > time[c]! || t > hours) continue;
@@ -216,7 +219,7 @@ export function reachArea(input: ReachInput): Pt[][] {
         if (nk < 0 || nj < 0 || nk >= N || nj >= N) continue;
         const n = nj * N + nk;
         if (!Number.isFinite(cost[n]!)) continue;
-        const nt = t + (Math.hypot(dk, dj) * (usable(c) + cost[n]!)) / 2;
+        const nt = t + (Math.hypot(dk, dj) * (usable(c, n) + cost[n]!)) / 2;
         if (nt < time[n]! && nt <= hours) { time[n] = nt; push(nt, n); }
       }
     }

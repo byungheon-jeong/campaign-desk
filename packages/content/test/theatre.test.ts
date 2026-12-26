@@ -162,6 +162,23 @@ describe("the operational picture", () => {
     expect(Math.hypot(theatre.focus.lon - placeAt("sabugal")[0], theatre.focus.lat - placeAt("sabugal")[1])).toBeLessThan(0.1);
   });
 
+  it("draws each force with the rank its name gives it", () => {
+    for (const f of theatre.forces) {
+      if (/garrison/i.test(f.name)) expect(f.echelon, f.name).toBe("garrison");
+      else if (/\barmy\b/i.test(f.name)) expect(f.echelon, f.name).toBe("army");
+      else if (/\bcorps\b/i.test(f.name)) expect(f.echelon, f.name).toBe("corps");
+      else if (/\bdivision\b/i.test(f.name)) expect(f.echelon, f.name).toBe("division");
+      else if (/\bbrigade\b/i.test(f.name)) expect(f.echelon, f.name).toBe("brigade");
+      else if (/\b(bands|lancers)\b/i.test(f.name)) expect(f.echelon, f.name).toBe("irregulars");
+    }
+    // Not everything is left at the default.
+    expect(new Set(theatre.forces.map((f) => f.echelon)).size).toBeGreaterThanOrEqual(5);
+    const unit = (id: string) => world.units.find((u) => u.id === id)!;
+    expect(unit("wellington-advance").echelon).toBe("army");
+    expect(unit("sanchez-lancers").echelon).toBe("irregulars");
+    expect(unit("french-patrol").echelon).toBe("detachment");
+  });
+
   it("keeps the generated data small", () => {
     const dir = fileURLToPath(new URL("../src/theatre/", import.meta.url));
     const generated = readdirSync(dir).filter((f) => f.includes(".generated."));
@@ -183,6 +200,41 @@ describe("the strategic picture", () => {
     expect(words).toBeLessThan(200);
     expect(strategic.watch.length).toBeGreaterThanOrEqual(4);
     expect(strategic.watch.length).toBeLessThanOrEqual(6);
+  });
+
+  it("shades the lands of Europe by the power that holds them", () => {
+    const lands = strategic.europe!.lands;
+    expect(lands.length).toBeGreaterThan(40);
+    const ids = new Set(strategic.powers.map((p) => p.id));
+    for (const l of lands) {
+      if (l.powerId !== undefined) expect(ids.has(l.powerId), `${l.name} is given to a real power`).toBe(true);
+      for (const ring of l.rings) {
+        expect(ring.length).toBeGreaterThanOrEqual(4);
+        expect(ring[0]).toEqual(ring[ring.length - 1]);
+      }
+    }
+    // Every power but the patriot government shut up in Cádiz has ground of its own.
+    for (const id of ids) if (id !== "spain-cadiz") expect(lands.some((l) => l.powerId === id), `${id} has land`).toBe(true);
+    const owner = (name: string) => lands.find((l) => l.name === name)?.powerId;
+    expect(owner("Sicily")).toBe("sicily");
+    expect(owner("Germany, east")).toBe("prussia");
+    expect(owner("Poland")).toBe("warsaw");
+    expect(owner("Sardinia")).toBeUndefined();
+    // The capital of each power stands on its own land.
+    const inRing = (ring: Pt[], x: number, y: number) => {
+      let within = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [xi, yi] = ring[i]!, [xj, yj] = ring[j]!;
+        if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) within = !within;
+      }
+      return within;
+    };
+    for (const p of strategic.powers) {
+      if (p.id === "spain-cadiz") continue;
+      const on = lands.filter((l) => l.rings.some((r) => inRing(r as Pt[], p.lon, p.lat)));
+      // A capital on the very shore may fall just outside a simplified outline.
+      if (on.length) expect(on.map((l) => l.powerId), `${p.name} stands on its own land`).toContain(p.id);
+    }
   });
 
   it("covers the fronts and the capitals asked for", () => {

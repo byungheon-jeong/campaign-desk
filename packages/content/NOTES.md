@@ -311,6 +311,21 @@ The operational and strategic sheets as they stand at 15:00 on 27 March 1811. Th
 
 PICTURES: places=38 forces=23 divergences=33
 
+**The lands of Europe.** The strategic map shades each land by the power that held it (`europe.lands`, built by
+`scripts/build-theatre.ts` from Natural Earth's modern countries). Modern outlines stand in for the borders of
+1811, so the shading is a guide and not a survey. The splits made: Germany is cut at 12 degrees east (west to
+the Confederation of the Rhine, east to Prussia); Poland is cut at 53.3 degrees north (north to Prussia, the rest
+to the Duchy of Warsaw); Kaliningrad goes to Prussia; Sicily is taken out of Italy for the Bourbon court, and
+Sardinia is left unshaded. Belgium, the Netherlands, Luxembourg, Switzerland, mainland Italy (the Kingdom of
+Italy and Murat's Naples together), Slovenia and Croatia are drawn with France; Finland, the Baltic lands,
+Belarus, Ukraine, Moldova and Georgia with Russia; Hungary, Bohemia and Slovakia with Austria; Norway with
+Denmark; the Balkans, Romania, Greece and Cyprus with the Ottomans. All of Spain is drawn as King Joseph's:
+the patriot government's ground (Cádiz, Galicia, Valencia, the south-east) shows on the operational sheet.
+
+**Ranks.** Every force on the operational sheet has an `echelon` and a `branch` for its symbol. Tactical units
+are ranked by their numbers unless `echelon` is set: Wellington's two bodies are drawn as an army, Sánchez as
+irregulars, the dragoon patrol as a detachment, and Masséna's cavalry, gunners and staff as a division.
+
 **Where things are.** `src/theatre/theatre.ts` (places, roads, labels, forces), `strategic.ts` (fronts, politics,
 powers, watch), `divergences.ts` (the list of differences from real history), and two generated files,
 `geo.generated.ts` and `relief.generated.ts`, written by `scripts/build-theatre.ts`. The script is run by hand

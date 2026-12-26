@@ -439,21 +439,21 @@ const units: WorldInput["units"] = [
 
   // ── allies ──
   {
-    id: "sanchez-lancers", name: "Sánchez's lancers", side: "allied", commanderId: "sanchez",
+    id: "sanchez-lancers", echelon: "irregulars", name: "Sánchez's lancers", side: "allied", commanderId: "sanchez",
     composition: [{ arm: "lancers", men: 480 }],
     placeId: "tracks", positionNote: "Scattered in small parties along the tracks. About an hour's ride from the wood once word reaches him.",
     posture: "watching", fatigue: 1, ammoPct: 80, foodDays: 3,
     intent: "Watch the tracks and let the French couriers ride, as Charles asked. His men would rather be taking wagons.",
   },
   {
-    id: "wellington-advance", name: "Wellington's leading divisions", side: "allied", commanderId: "wellington",
+    id: "wellington-advance", echelon: "army", name: "Wellington's leading divisions", side: "allied", commanderId: "wellington",
     composition: [{ arm: "mixed", men: 14000 }],
     placeId: "barn", positionNote: "About 14,000 up, camped out of sight of the river. Guns were never counted in play.",
     posture: "camped", fatigue: 1, foodDays: 3,
     intent: "Wait for the rest of the army. Attack Reynier at Sabugal on the 28th only if he is still there and a proved infantry ford is in hand.",
   },
   {
-    id: "wellington-main", name: "The rest of Wellington's army", side: "allied", commanderId: "wellington",
+    id: "wellington-main", echelon: "army", name: "The rest of Wellington's army", side: "allied", commanderId: "wellington",
     composition: [{ arm: "mixed", men: 24000 }],
     placeId: "west-road", positionNote: "A day's march behind. Due at the barn on the 28th.",
     posture: "marching", fatigue: 1, foodDays: 3,
@@ -462,7 +462,7 @@ const units: WorldInput["units"] = [
 
   // ── the French ──
   {
-    id: "french-patrol", name: "French dragoon patrol", side: "french",
+    id: "french-patrol", echelon: "detachment", name: "French dragoon patrol", side: "french",
     composition: [{ arm: "horse", men: 80 }],
     placeId: "wood-edge", positionNote: "Halted in the open about 400 yards from the brigade, at the end of a line of hoofprints.",
     posture: "watching", fatigue: 2, foodDays: 1,
@@ -513,7 +513,7 @@ const units: WorldInput["units"] = [
     ],
   },
   {
-    id: "french-reserve", name: "French cavalry, gunners and staff", side: "french", commanderId: "massena",
+    id: "french-reserve", echelon: "division", name: "French cavalry, gunners and staff", side: "french", commanderId: "massena",
     composition: [{ arm: "mixed", men: 4200 }],
     placeId: "massena-hq", positionNote: "Spread along the roads between Ney and Sabugal, with Masséna. Not one body.",
     posture: "marching", fatigue: 3, ammoPct: 70, foodDays: 1,
