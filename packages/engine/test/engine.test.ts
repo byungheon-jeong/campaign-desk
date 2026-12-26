@@ -482,7 +482,7 @@ describe("conservation of men", () => {
           elapsedMinutes: 60 + Math.floor(r() * 900),
           always: randomEffects(r, `${seed}-${turn}-a`),
           checks: [0, 1, 2].slice(0, Math.floor(r() * 4)).map((i) =>
-            check({ id: `c${i}`, visibility: r() < 0.5 ? "open" : "sealed", base: pick(r, [25, 40, 55, 70, 85] as const), onPass: randomEffects(r, `${seed}-${turn}-p${i}`), onFail: randomEffects(r, `${seed}-${turn}-f${i}`), ...(i > 0 && r() < 0.4 ? { onlyIf: { checkId: "c0", result: "pass" as const } } : {}) }),
+            check({ id: `c${i}`, visibility: r() < 0.8 ? "open" : "sealed", base: pick(r, [25, 40, 55, 70, 85] as const), onPass: randomEffects(r, `${seed}-${turn}-p${i}`), onFail: randomEffects(r, `${seed}-${turn}-f${i}`), ...(i > 0 && r() < 0.4 ? { onlyIf: { checkId: "c0", result: "pass" as const } } : {}) }),
           ),
         });
         valid = validatePlan(w, p).length === 0;
@@ -521,4 +521,164 @@ describe("conservation of men", () => {
     expect(lossesSeen).toBeGreaterThan(50);
     expect(detachesSeen).toBeGreaterThan(50);
   }, 60_000);
+});
+
+describe("review findings", () => {
+  const v = (over: Parameters<typeof plan>[0], w: World = makeWorld()) => validatePlan(w, plan(over));
+  const seeFord: EffectInput = { type: "observe", subject: { kind: "route", id: "ford-town" }, statement: "The ford is running too deep for horses.", confidence: "certain", basis: "saw", source: "own eyes" };
+  const shut: EffectInput = { type: "set_crossing", routeId: "ford-town", crossing: { foot: false, horse: false, guns: false, note: "In flood." } };
+
+  it("2: leak-checks the factor labels of open checks, which the player is shown", () => {
+    const factors = [{ label: "The patrol means to burn the mill", mod: -10 }];
+    expect(v({ checks: [check({ id: "a", factors })] }).join()).toMatch(/label of factor 1 gives away something hidden \("burn the mill"\)/);
+    expect(v({ checks: [check({ id: "a", visibility: "sealed", factors })] })).toEqual([]);
+    expect(v({ checks: [check({ id: "a", factors: [{ label: "Failing light", mod: -10 }] })] })).toEqual([]);
+  });
+
+  it("3: a crossing that changes out of his sight looks the same to him until he observes that route", () => {
+    const w = makeWorld();
+    const before = buildPlayerView(w);
+    const r = resolveTurn(w, order, plan({ elapsedMinutes: 60, always: [shut] }), 1);
+    const route = r.world.routes.find((x) => x.id === "ford-town")!;
+    expect(route.crossing).toMatchObject({ foot: false, horse: false, guns: false });
+    expect(route.knownCrossing).toEqual({ foot: true, horse: true, guns: false });
+    const after = buildPlayerView(r.world);
+    expect(after.routes).toEqual(before.routes);
+    expect(JSON.stringify(after)).not.toContain("knownCrossing");
+    expect(lower(after)).not.toContain("in flood");
+    expect(r.digest.lines).toEqual([]);
+    // Movement follows the truth, not his belief: with the bridge gone, nothing crosses.
+    r.world.routes = r.world.routes.filter((x) => x.id !== "bridge-town");
+    expect(validatePlan(r.world, plan({ elapsedMinutes: 600, always: [{ type: "move_unit", unitId: "picket", toPlaceId: "town" }] })).join()).toMatch(/no crossing/);
+    // A second change keeps what he first believed.
+    const again = resolveTurn(r.world, order, plan({ always: [{ type: "set_crossing", routeId: "ford-town", crossing: { foot: true, horse: false, guns: false } }] }), 1);
+    expect(again.world.routes.find((x) => x.id === "ford-town")!.knownCrossing).toEqual({ foot: true, horse: true, guns: false });
+    expect(buildPlayerView(again.world).routes.find((x) => x.id === "ford-town")).toEqual(before.routes.find((x) => x.id === "ford-town"));
+    // An observation of the route shows him the truth.
+    const seen = resolveTurn(again.world, order, plan({ always: [seeFord] }), 1);
+    expect(seen.world.routes.find((x) => x.id === "ford-town")!.knownCrossing).toBeUndefined();
+    expect(buildPlayerView(seen.world).routes.find((x) => x.id === "ford-town")!.crossing).toEqual({ foot: true, horse: false, guns: false });
+    // Changed and observed in the same list, in that order: he sees it at once.
+    const both = resolveTurn(w, order, plan({ always: [shut, seeFord] }), 1);
+    expect(buildPlayerView(both.world).routes.find((x) => x.id === "ford-town")!.crossing).toMatchObject({ foot: false, horse: false });
+    // Only a river crossing has a state to set.
+    expect(v({ always: [{ type: "set_crossing", routeId: "wood-ford", crossing: { foot: true, horse: true, guns: true } }] }).join()).toMatch(/not a river crossing/);
+  });
+
+  it("4: refuses effects the player would see inside a sealed check", () => {
+    const sealed = (e: EffectInput, w: World = makeWorld()) => v({ checks: [check({ id: "s", visibility: "sealed", passLine: undefined, failLine: undefined, onFail: [e] })] }, w).join(" | ");
+    const visible: EffectInput[] = [
+      seeFord,
+      { type: "lose_track", subject: { kind: "unit", id: "enemy1" }, statement: "The corps has gone from Eastby." },
+      { type: "reveal_place", placeId: "secret" },
+      { type: "reveal_route", routeId: "town-secret" },
+      { type: "set_intent", headline: "Fall back.", points: [], from: "Lord Chief" },
+      { type: "move_player", toPlaceId: "ford" },
+      { type: "send_letter", from: "chief", to: "hero", summary: "Orders.", body: "Come in.", etaHours: 1 },
+      { type: "apply_loss", unitId: "bde", arm: "rifles", men: 5, cause: "an ambush" },
+      { type: "move_unit", unitId: "bde", toPlaceId: "ford" },
+      { type: "move_unit", unitId: "picket", toPlaceId: "wood" },
+      { type: "set_unit", unitId: "bde", fatigue: 2 },
+      { type: "detach", fromUnitId: "bde", newUnitId: "d1", name: "Party", composition: [{ arm: "horse", men: 10 }], toPlaceId: "ford", posture: "watching" },
+      { type: "set_person", personId: "aide", status: "wounded" },
+    ];
+    for (const e of visible) expect(sealed(e), e.type).toMatch(/sealed check must not carry anything Charles would see.*open check with onlyIf/);
+    const w = makeWorld();
+    w.units.push({ ...w.units.find((u) => u.id === "picket")!, id: "troop", name: "Spare Troop", placeId: "wood" });
+    expect(sealed({ type: "merge", unitId: "troop", intoUnitId: "bde" }, w)).toMatch(/sealed check must not carry/);
+    const hidden: EffectInput[] = [
+      { type: "move_unit", unitId: "enemy2", toPlaceId: "town" },
+      { type: "apply_loss", unitId: "enemy1", arm: "horse", men: 5, cause: "a skirmish" },
+      { type: "apply_loss", unitId: "picket", arm: "horse", men: 5, cause: "an ambush out of his sight" },
+      { type: "set_unit", unitId: "bde", intent: "hold", believes: ["nothing"] },
+      { type: "set_unit", unitId: "enemy1", posture: "marching" },
+      { type: "send_letter", from: "foe", to: "chief", summary: "A parley.", body: "Terms.", etaHours: 2 },
+      { type: "set_fact", statement: "The patrol saw the picket.", leakMarkers: ["patrol saw the picket"] },
+      shut,
+    ];
+    for (const e of hidden) expect(sealed(e), e.type).toBe("");
+    // The pattern to use: the hidden event sealed, then an open check for whether his side notices.
+    expect(v({ checks: [
+      check({ id: "s", visibility: "sealed", passLine: undefined, failLine: undefined, onPass: [{ type: "move_unit", unitId: "enemy2", toPlaceId: "town" }] }),
+      check({ id: "o", name: "The picket keeps a sharp look-out", onlyIf: { checkId: "s", result: "pass" }, onPass: [{ type: "observe", subject: { kind: "unit", id: "enemy2" }, statement: "French horse are riding into Eastby.", placeId: "town", confidence: "probable", basis: "told", source: "Hill Picket" }] }),
+    ] })).toEqual([]);
+    // A unit that the plan has already marched away from him is out of his sight.
+    expect(v({ elapsedMinutes: 600, always: [{ type: "move_unit", unitId: "bde", toPlaceId: "ford" }], checks: [check({ id: "s", visibility: "sealed", onPass: [{ type: "apply_loss", unitId: "bde", arm: "rifles", men: 5, cause: "an ambush" }] })] })).toEqual([]);
+  });
+
+  it("5: leak-checks the summary and body of letters addressed to him", () => {
+    const letter = (to: string, summary: string, body: string): EffectInput => ({ type: "send_letter", from: "chief", to, summary, body, etaHours: 1 });
+    expect(v({ always: [letter("hero", "They will burn the mill.", "Be ready.")] }).join()).toMatch(/summary of a letter to Charles gives away something hidden \("burn the mill"\)/);
+    expect(v({ always: [letter("hero", "Orders.", "I hear the ford floods at night.")] }).join()).toMatch(/body of a letter to Charles gives away something hidden/);
+    expect(v({ always: [letter("hero", "Orders.", "Hold the wood.")] })).toEqual([]);
+    expect(v({ always: [{ type: "send_letter", from: "foe", to: "chief", summary: "They will burn the mill.", body: "x", etaHours: 1 }] })).toEqual([]);
+  });
+
+  it("6: move_player with a unit only records which unit he is with, and that unit must end beside him", () => {
+    const go: EffectInput = { type: "move_player", toPlaceId: "ford", unitId: "bde" };
+    const march: EffectInput = { type: "move_unit", unitId: "bde", toPlaceId: "ford" };
+    expect(v({ always: [go] }).join()).toMatch(/move_player moves no unit: add a move_unit/);
+    expect(v({ always: [go, march] })).toEqual([]);
+    expect(v({ always: [march], checks: [check({ id: "a", onPass: [go] })] })).toEqual([]);
+    expect(v({ checks: [check({ id: "a", onPass: [go, march] })] })).toEqual([]);
+    expect(v({ checks: [check({ id: "a", onPass: [go] }), check({ id: "b", onPass: [march] })] }).join()).toMatch(/move_player moves no unit/);
+    expect(v({ always: [{ type: "move_player", toPlaceId: "hill", unitId: "picket" }], elapsedMinutes: 180 })).toEqual([]);
+    const withUnit = resolveTurn(makeWorld(), order, plan({ always: [go, march] }), 1).world;
+    expect(withUnit.player).toEqual({ personId: "hero", placeId: "ford", unitId: "bde" });
+    expect(withUnit.units.find((u) => u.id === "bde")!.placeId).toBe("ford");
+    // Riding off alone leaves him with no unit.
+    const alone = resolveTurn(makeWorld(), order, plan({ always: [{ type: "move_player", toPlaceId: "ford" }] }), 1).world;
+    expect(alone.player.unitId).toBeUndefined();
+    expect(alone.units.find((u) => u.id === "bde")!.placeId).toBe("wood");
+  });
+
+  it("8: leak markers must be phrases that the player cannot already read", () => {
+    const fix = (leakMarkers: string[]) => v({ fixFacts: [{ statement: "The patrol officer is rash.", leakMarkers }] }).join(" | ");
+    expect(fix(["Junot"])).toMatch(/leak marker "Junot" is too short/);
+    expect(fix(["rash"])).toMatch(/too short/);
+    expect(fix(["officer-is-rash"])).toMatch(/too short/); // one word
+    expect(fix(["is rash"])).toMatch(/too short/); // two words, under 12 characters
+    expect(fix(["officer is rash"])).toBe("");
+    expect(v({ always: [{ type: "set_fact", statement: "x", leakMarkers: ["mill"] }] }).join()).toMatch(/always\[0\] \(set_fact\): leak marker "mill" is too short/);
+    // Already in what he knows: a belief, a letter, the intent.
+    expect(fix(["camped at Eastby"])).toMatch(/already appears in what Charles knows/);
+    expect(fix(["Find a crossing"])).toMatch(/already appears in what Charles knows/);
+    // Already in the order he has just confirmed.
+    const p = plan({ fixFacts: [{ statement: "x", leakMarkers: ["watch the ford"] }] });
+    expect(validatePlan(makeWorld(), p)).toEqual([]);
+    expect(validatePlan(makeWorld(), p, order).join()).toMatch(/already appears in the player's order/);
+    // A marker fixed in the plan guards the plan's own player-facing text.
+    expect(v({ fixFacts: [{ statement: "x", leakMarkers: ["officer is rash"] }], stopsBecause: "Their officer is rash." }).join()).toMatch(/stopsBecause/);
+  });
+
+  it("8: an observation teaches him a hidden fact only when it names that fact", () => {
+    const see = (subject: { kind: "matter" | "unit"; id?: string }): EffectInput => ({ type: "observe", subject, statement: "A deserter says the patrol is to burn the mill.", confidence: "probable", basis: "told", source: "a deserter" });
+    // A guarded phrase in an observation about something else is refused, not taken as learning.
+    expect(v({ always: [see({ kind: "unit", id: "enemy2" })] }).join()).toMatch(/contains the guarded phrase "burn the mill".*"kind":"matter"/);
+    expect(v({ always: [see({ kind: "matter" })] }).join()).toMatch(/guarded phrase/);
+    expect(v({ always: [see({ kind: "matter", id: "f2" })] }).join()).toMatch(/guarded phrase/);
+    // Named, it is learned, shown, and no longer a leak.
+    const r = resolveTurn(makeWorld(), order, plan({ always: [see({ kind: "matter", id: "f1" })] }), 1);
+    expect(r.world.facts.find((f) => f.id === "f1")!.learnedAt).toBe("1811-03-27T17:00");
+    expect(r.world.facts.find((f) => f.id === "f2")!.learnedAt).toBeUndefined();
+    expect(r.digest.lines).toContain("A deserter says the patrol is to burn the mill. (a deserter)");
+    expect(leakCheck(r.world, "They mean to burn the mill.")).toEqual([]);
+    // An ordinary observation marks nothing learned.
+    const plain = resolveTurn(makeWorld(), order, plan({ always: [{ type: "observe", subject: { kind: "matter" }, statement: "Dust on the road.", confidence: "guess", basis: "saw", source: "own eyes" }] }), 1);
+    expect(plain.world.facts.filter((f) => f.learnedAt !== undefined).map((f) => f.id)).toEqual(["f3"]);
+  });
+
+  it("11: a person whose unit he has a placed report of is shown there, as last reported", () => {
+    const w = makeWorld();
+    const foe = () => buildPlayerView(w).people.find((p) => p.id === "foe")!;
+    expect(foe().where).toBe("Eastby, as last reported"); // he commands the corps reported at Eastby
+    w.units.find((u) => u.id === "enemy1")!.placeId = "far"; // the truth moves; the report does not
+    expect(foe().where).toBe("Eastby, as last reported");
+    w.units.find((u) => u.id === "enemy1")!.commanderId = undefined;
+    expect(foe().where).toBe("whereabouts not known");
+    w.people.find((p) => p.id === "foe")!.unitId = "enemy1";
+    expect(foe().where).toBe("Eastby, as last reported");
+    w.beliefs = w.beliefs.filter((b) => b.id !== "b1");
+    expect(foe().where).toBe("whereabouts not known");
+  });
 });

@@ -158,6 +158,15 @@ export function buildPlayerView(world: World): PlayerView {
     const b = mine.filter((x) => x.subject.kind === "person" && x.subject.id === id && x.placeId !== undefined && (x.state ?? "current") === "current").sort((p, q) => (p.observedAt < q.observedAt ? 1 : -1))[0];
     return b ? placeName(b.placeId) : undefined;
   };
+  /** Where he last heard that a person's unit was: the same report the map marker is drawn from. */
+  const unitBeliefPlace = (personId: string, unitId: string | undefined) => {
+    const b = mine
+      .filter((x) => x.subject.kind === "unit" && x.subject.id !== undefined && x.placeId !== undefined && (x.state ?? "current") === "current")
+      .filter((x) => x.subject.id === unitId || unitsById.get(x.subject.id!)?.commanderId === personId)
+      .sort((p, q) => (p.observedAt < q.observedAt ? 1 : -1))[0];
+    const name = b ? placeName(b.placeId) : undefined;
+    return name !== undefined ? `${name}, as last reported` : undefined;
+  };
   const people: ViewPerson[] = world.people
     .filter((p) => p.knownToPlayer !== false)
     .map((p) => {
@@ -165,7 +174,7 @@ export function buildPlayerView(world: World): PlayerView {
       const inSight = p.id === world.player.personId || p.placeId === here || (ownUnit?.underEye === true && p.placeId === ownUnit.placeId);
       let where: string;
       if (inSight) where = placeName(p.placeId) ?? "here";
-      else where = personBeliefPlace(p.id) ?? (ownUnit ? `with ${ownUnit.name}, last reported at ${ownUnit.placeName}` : "whereabouts not known");
+      else where = personBeliefPlace(p.id) ?? (ownUnit ? `with ${ownUnit.name}, last reported at ${ownUnit.placeName}` : (unitBeliefPlace(p.id, p.unitId) ?? "whereabouts not known"));
       return {
         id: p.id,
         name: p.name,
@@ -182,7 +191,14 @@ export function buildPlayerView(world: World): PlayerView {
     .map((p) => p.name);
 
   const places = world.places.filter((p) => p.knownToPlayer !== false);
-  const routes = world.routes.filter((r) => r.knownToPlayer !== false && knownPlaces.has(r.from) && knownPlaces.has(r.to));
+  // A crossing is shown as he believes it to be. The belief field itself never leaves the engine.
+  const routes = world.routes
+    .filter((r) => r.knownToPlayer !== false && knownPlaces.has(r.from) && knownPlaces.has(r.to))
+    .map((r) => {
+      const { knownCrossing, crossing, ...rest } = r;
+      const shown = knownCrossing ?? crossing;
+      return { ...rest, ...(shown ? { crossing: { ...shown } } : {}) };
+    });
   const letters = world.letters.filter((l) => l.status === "arrived" && l.to === world.player.personId);
 
   const view = {

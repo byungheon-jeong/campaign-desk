@@ -48,7 +48,12 @@ export function createKeyStore(dataDir: string, platform = process.platform): Ke
       const k = key.trim();
       if (!k) throw new Error("The key is empty.");
       if (platform === "darwin") {
-        execFileSync("security", ["add-generic-password", "-U", "-s", SERVICE, "-a", p, "-w", k], { stdio: "ignore" });
+        try {
+          execFileSync("security", ["add-generic-password", "-U", "-s", SERVICE, "-a", p, "-w", k], { stdio: "ignore" });
+        } catch {
+          // Never pass the underlying error on: it would repeat the key.
+          throw new Error("The Keychain refused to store the key.");
+        }
       } else {
         const all = readFile();
         all[p] = k;

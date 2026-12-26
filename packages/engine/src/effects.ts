@@ -30,6 +30,8 @@ export type Ctx = {
   moved: Map<string, string>;
   /** What the character last knew of each of his own units. */
   known: Map<string, Snapshot>;
+  /** Set by a move_player that names a unit: the unit he is said to be with. Checked when the plan is tested. */
+  playerWith?: string;
   events: EngineEvent[];
   /** Lines the character could observe. */
   lines: string[];
@@ -140,16 +142,16 @@ function newBeliefId(w: World, ctx: Ctx): string {
   }
 }
 
-/** Marks as learned any hidden fact whose distinctive words the character has now been told. */
-function learnFrom(w: World, ctx: Ctx, text: string) {
-  const t = text.toLowerCase();
-  for (const f of w.facts) {
-    if (f.learnedAt !== undefined) continue;
-    if ((f.leakMarkers ?? []).some((m) => m.trim() !== "" && t.includes(m.toLowerCase()))) {
-      f.learnedAt = ctx.to;
-      ctx.events.push({ type: "fact_learned", payload: { factId: f.id, at: ctx.to } });
-    }
-  }
+/**
+ * Marks a hidden fact as learned. This happens only when an observation says so, by naming the
+ * fact as its subject ({ kind: "matter", id: <fact id> }). An observation that merely happens to
+ * contain a guarded phrase of some fact teaches him nothing about it; the plan is refused instead.
+ */
+function learnFact(w: World, ctx: Ctx, factId: string) {
+  const f = w.facts.find((x) => x.id === factId);
+  if (!f || f.learnedAt !== undefined) return;
+  f.learnedAt = ctx.to;
+  ctx.events.push({ type: "fact_learned", payload: { factId: f.id, at: ctx.to } });
 }
 
 export function setFact(w: World, ctx: Ctx, f: { factId?: string; statement: string; leakMarkers?: string[] }) {
@@ -385,7 +387,11 @@ export function applyEffect(w: World, e: Effect, ctx: Ctx): string[] {
       if (te) return [te];
       const fromPlace = w.player.placeId;
       w.player.placeId = e.toPlaceId;
+      // unitId only records which unit he is with. It moves nothing: that unit needs its own move_unit,
+      // and the plan is refused unless the unit ends the turn where he does.
       if (e.unitId !== undefined) w.player.unitId = e.unitId;
+      if (e.unitId !== undefined) ctx.playerWith = e.unitId;
+      else delete ctx.playerWith;
       if (me) me.placeId = e.toPlaceId;
       // He is standing on it, so he knows it is there.
       const dest = place(e.toPlaceId)!;
@@ -446,7 +452,15 @@ export function applyEffect(w: World, e: Effect, ctx: Ctx): string[] {
           k.asOf = observedAt;
         }
       }
-      learnFrom(w, ctx, e.statement);
+      if (e.subject.kind === "matter" && e.subject.id !== undefined) learnFact(w, ctx, e.subject.id);
+      if (e.subject.kind === "route" && e.subject.id !== undefined) {
+        // He has now seen or been told how the crossing stands, so he knows the truth of it.
+        const r = route(e.subject.id);
+        if (r && r.knownCrossing !== undefined) {
+          delete r.knownCrossing;
+          ctx.events.push({ type: "crossing_learned", payload: { routeId: r.id } });
+        }
+      }
       ctx.lines.push(`${e.statement} (${e.source})`);
       ctx.events.push({ type: "belief_added", payload: { belief, superseded } });
       break;
@@ -549,6 +563,9 @@ export function applyEffect(w: World, e: Effect, ctx: Ctx): string[] {
       const r = route(e.routeId);
       need(r, `unknown route "${e.routeId}"`);
       if (!r) return errs;
+      if (!r.crossing) return [`route "${e.routeId}" is not a river crossing, so set_crossing cannot be used on it`];
+      // The truth changes. What he believes about the crossing stays as it was until an observation of this route.
+      if (r.knownCrossing === undefined) r.knownCrossing = { ...r.crossing };
       r.crossing = { ...e.crossing };
       ctx.events.push({ type: "crossing_set", payload: { routeId: r.id, crossing: r.crossing } });
       break;

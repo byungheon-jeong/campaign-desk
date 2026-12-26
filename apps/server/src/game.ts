@@ -23,6 +23,8 @@ type Deps = {
   makeGameMaster: (settings: Settings) => GameMaster;
   emit: (e: ServerEvent) => void;
   seed?: () => number;
+  /** Where hidden detail goes: a file on disk the player does not read in play. */
+  hiddenLog?: (line: string) => void;
 };
 
 const PROVIDERS: ProviderId[] = ["anthropic", "openrouter", "custom", "fake"];
@@ -58,6 +60,7 @@ export function createGame(deps: Deps) {
 
   function record<T>(role: RoleName, turnSeq: number, r: AgentResult<T>): T {
     store.recordUsage({ role, model: r.model, usage: r.usage, turnSeq });
+    turnSpend.set(turnSeq, (turnSpend.get(turnSeq) ?? 0) + (r.usage.costUsd ?? 0));
     return r.value;
   }
 
@@ -71,6 +74,15 @@ export function createGame(deps: Deps) {
     const spent = store.spentThisMonthUsd();
     if (s.budget.perMonthUsd > 0 && spent >= s.budget.perMonthUsd) {
       throw new GameError(`This month's budget of $${s.budget.perMonthUsd} is spent ($${spent.toFixed(2)}). Raise it in Settings to go on.`, 402);
+    }
+  }
+
+  const turnSpend = new Map<number, number>();
+  function checkTurnBudget(seq: number): void {
+    const cap = settings().budget.perTurnUsd;
+    const spent = turnSpend.get(seq) ?? 0;
+    if (cap > 0 && spent >= cap) {
+      throw Object.assign(new Error(`This turn has cost $${spent.toFixed(2)}, which is over the limit of $${cap} for one turn, so it has stopped. Raise the limit in Settings, then retry.`), { retryable: true, stage: "budget" });
     }
   }
 
@@ -164,6 +176,8 @@ export function createGame(deps: Deps) {
     if (!["committed", "planned", "rolled"].includes(turn.state)) throw new GameError("There is nothing to retry.", 409);
     turn.error = undefined;
     store.saveTurn(turn);
+    // Retrying is the player's decision to spend more on this turn.
+    turnSpend.set(turn.seq, 0);
     void run();
   }
 
@@ -190,11 +204,16 @@ export function createGame(deps: Deps) {
         let plan;
         for (let attempt = 0; attempt < 3; attempt++) {
           plan = record("referee", turn.seq, await gm().referee({ world, situation: turn.situation, order, recent, rejected }));
-          rejected = validatePlan(world, plan);
+          rejected = validatePlan(world, plan, order);
+          checkTurnBudget(turn.seq);
           if (rejected.length === 0) break;
           plan = undefined;
         }
-        if (!plan) throw Object.assign(new Error(`The referee's plan broke the rules three times and was refused. Last faults: ${rejected!.slice(0, 3).join("; ")}`), { retryable: true });
+        if (!plan) {
+          // The faults can name hidden things, so they go to the hidden log, never to the player.
+          deps.hiddenLog?.(`turn ${turn.seq}: referee plan refused three times: ${rejected!.join(" | ")}`);
+          throw Object.assign(new Error("The referee's ruling broke the rules of the game three times and was refused. Nothing has been rolled. Try again, or choose another model for the referee in Settings."), { retryable: true });
+        }
         move(turn, "planned");
         turn.plan = plan;
         turn.seed = deps.seed ? deps.seed() : randomInt(1, 2 ** 31 - 1);
@@ -254,15 +273,17 @@ export function createGame(deps: Deps) {
       busy = false;
       const err = e as { message?: string; retryable?: boolean; stage?: string };
       const message = err.message ?? "Something went wrong.";
-      const retryable = err.retryable ?? true;
+      // A stopped turn can always be tried again: the cause may be a key or model fixed in Settings.
+      const retryable = true;
+      const hint = err.retryable === false ? " Check the key and model in Settings, then retry." : "";
       try {
         const turn = store.currentTurn();
-        turn.error = { stage: err.stage ?? stage, message, retryable };
+        turn.error = { stage: err.stage ?? stage, message: message + hint, retryable };
         store.saveTurn(turn);
       } catch {
         /* keep the original error */
       }
-      emit({ type: "error", stage: err.stage ?? stage, message, retryable });
+      emit({ type: "error", stage: err.stage ?? stage, message: message + hint, retryable });
     }
   }
 

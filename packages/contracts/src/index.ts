@@ -61,6 +61,12 @@ export const Route = z.object({
   kind: z.enum(["road", "track", "cross_country"]),
   /** Present when the route crosses the river. Says which arms can use it. */
   crossing: Crossing.optional(),
+  /**
+   * What the character believes about the crossing, when that differs from the truth
+   * (for example a ford that has changed out of his sight). Absent = he knows the true state.
+   * The view shows this in place of `crossing` and never carries the field itself.
+   */
+  knownCrossing: Crossing.optional(),
   knownToPlayer: z.boolean().default(true),
 });
 export type Route = z.infer<typeof Route>;

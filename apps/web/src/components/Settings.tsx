@@ -92,6 +92,7 @@ export function SettingsPanel({ api, initial, onSaved }: { api: Api; initial: Se
     try {
       const s = await api.setKey(p, key);
       setPub(s);
+      setForm((f) => (dirty ? { ...f, roles: f.roles } : toSettings(s)));
       onSaved(s);
       setKeys((k) => ({ ...k, [p]: "" }));
     } catch (e) {

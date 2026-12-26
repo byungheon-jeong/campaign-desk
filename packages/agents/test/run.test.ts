@@ -16,15 +16,33 @@ const usage = (input = 1000, output = 200, cacheRead?: number) => ({
 });
 const reply = (text: string, u = usage()) => ({ content: [{ type: "text" as const, text }], finishReason: { unified: "stop" as const, raw: undefined }, usage: u, warnings: [] });
 
-type Step = string | Error;
-/** A model that answers with each step in turn (the last one repeats). */
+const HANG = Symbol("never answers");
+type Step = string | Error | typeof HANG;
+const streamOf = (text: string, u = usage()) =>
+  simulateReadableStream({
+    chunks: [
+      { type: "text-start" as const, id: "t" },
+      ...(text.match(/[\s\S]{1,40}/g) ?? []).map((delta) => ({ type: "text-delta" as const, id: "t", delta })),
+      { type: "text-end" as const, id: "t" },
+      { type: "finish" as const, finishReason: { unified: "stop" as const, raw: undefined }, logprobs: undefined, usage: u },
+    ],
+  });
+/** A model that answers with each step in turn (the last one repeats), whether asked plainly or as a stream. */
 function scripted(steps: Step[]) {
   let i = 0;
+  const next = () => steps[Math.min(i++, steps.length - 1)]!;
   const model = new MockLanguageModelV4({
     doGenerate: async () => {
-      const step = steps[Math.min(i++, steps.length - 1)]!;
+      const step = next();
+      if (step === HANG) return new Promise<never>(() => {});
       if (step instanceof Error) throw step;
       return reply(step);
+    },
+    doStream: async () => {
+      const step = next();
+      if (step === HANG) return { stream: new ReadableStream<never>({ start() {} }) };
+      if (step instanceof Error) throw step;
+      return { stream: streamOf(step) };
     },
   });
   return model;
@@ -35,10 +53,10 @@ const settings = (provider: ModelRef["provider"], model = "claude-sonnet-5-6"): 
   roles: { interpreter: { provider, model }, referee: { provider, model }, narrator: { provider, model }, ask: { provider, model }, reveal: { provider, model } },
 });
 
-function harness(model: MockLanguageModelV4, provider: ModelRef["provider"] = "anthropic", modelId?: string) {
+function harness(model: MockLanguageModelV4, provider: ModelRef["provider"] = "anthropic", modelId?: string, timeoutMs?: number) {
   const sleeps: number[] = [];
   const config: GameMasterConfig = { settings: settings(provider, modelId), getKey: () => undefined };
-  const gm = createGameMasterWith(config, { resolve: () => ({ model, providerOptions: {} }), sleep: async (ms) => void sleeps.push(ms), now: () => 0 });
+  const gm = createGameMasterWith(config, { resolve: () => ({ model, providerOptions: {} }), sleep: async (ms) => void sleeps.push(ms), now: () => 0, ...(timeoutMs !== undefined ? { timeoutMs } : {}) });
   return { gm, sleeps, config };
 }
 
@@ -132,7 +150,10 @@ describe("fallback JSON extraction", () => {
     const r = await harness(model).gm.referee({ world: makeWorld(HIDDEN_A), situation, order, recent: [] });
     expect(r.value.checks[0]!.onPass[0]).toMatchObject({ type: "apply_loss", men: 3, guns: 0 });
     expect(r.value.fixFacts).toEqual([]);
-    const call = model.doGenerateCalls[0]!;
+    // The referee's reply is long and slow, so it is always asked for as a stream.
+    expect(model.doGenerateCalls).toHaveLength(0);
+    expect(model.doStreamCalls).toHaveLength(1);
+    const call = model.doStreamCalls[0]!;
     expect(call.responseFormat?.type ?? "text").toBe("text");
     expect(promptText(call)).toContain("Reply with one JSON object and nothing else");
   });
@@ -198,6 +219,75 @@ describe("transport errors", () => {
   });
 });
 
+describe("slow replies", () => {
+  const plan = { reasoning: "r", elapsedMinutes: 60, always: [], checks: [], stopsBecause: "Dusk." };
+  const refereeInput = () => ({ world: makeWorld(HIDDEN_A), situation, order, recent: [] });
+
+  it("gives a request one overall time limit, re-sends it once only, and then fails as retryable", async () => {
+    const model = scripted([HANG]);
+    const { gm, sleeps } = harness(model, "anthropic", undefined, 30);
+    const err = await gm.referee(refereeInput()).catch((e) => e);
+    expect(err).toBeInstanceOf(AgentError);
+    expect(err).toMatchObject({ stage: "referee", retryable: true });
+    expect(err.message).toMatch(/did not finish its answer within 1 second, 2 times running/);
+    // Two requests in all, not three, and no pause between them.
+    expect(model.doStreamCalls).toHaveLength(2);
+    expect(sleeps).toEqual([]);
+    // Each request was told to stop when its time ran out.
+    expect(model.doStreamCalls.every((c) => c.abortSignal?.aborted === true)).toBe(true);
+  });
+
+  it("uses the second attempt when it answers in time", async () => {
+    const model = scripted([HANG, JSON.stringify(plan)]);
+    const r = await harness(model, "anthropic", undefined, 30).gm.referee(refereeInput());
+    expect(r.value.stopsBecause).toBe("Dusk.");
+    expect(model.doStreamCalls).toHaveLength(2);
+  });
+
+  it("limits a reply that starts and then stalls part of the way through", async () => {
+    let n = 0;
+    const model = new MockLanguageModelV4({
+      doStream: async () => {
+        n++;
+        return { stream: new ReadableStream({ start(c) { c.enqueue({ type: "text-start", id: "t" }); c.enqueue({ type: "text-delta", id: "t", delta: '{"reasoning":"half' }); } }) };
+      },
+    });
+    const err = await harness(model, "anthropic", undefined, 30).gm.referee(refereeInput()).catch((e) => e);
+    expect(err).toMatchObject({ stage: "referee", retryable: true });
+    expect(n).toBe(2);
+  });
+
+  it("applies the same limit to calls that are not streamed", async () => {
+    const model = scripted([HANG]);
+    const err = await harness(model, "anthropic", undefined, 30).gm.interpret({ view, situation, orderText: "B" }).catch((e) => e);
+    expect(err).toMatchObject({ stage: "interpreter", retryable: true });
+    expect(model.doGenerateCalls).toHaveLength(2);
+  });
+
+  it("counts time-outs across the correction round too", async () => {
+    // A bad reply, then silence on the corrected request, then silence again: three requests, never four.
+    const model = scripted(["not json", HANG, HANG, JSON.stringify(plan)]);
+    const err = await harness(model, "anthropic", undefined, 30).gm.referee(refereeInput()).catch((e) => e);
+    expect(err).toMatchObject({ retryable: true });
+    expect(model.doStreamCalls).toHaveLength(3);
+  });
+
+  it("still retries a streamed request that fails in transit, with backoff", async () => {
+    const model = scripted([new TypeError("fetch failed"), JSON.stringify(plan)]);
+    const { gm, sleeps } = harness(model);
+    const r = await gm.referee(refereeInput());
+    expect(r.value.elapsedMinutes).toBe(60);
+    expect(sleeps).toEqual([BACKOFF_MS[0]]);
+    expect(model.doStreamCalls).toHaveLength(2);
+  });
+
+  it("allows four minutes by default", async () => {
+    const { CALL_TIMEOUT_MS, TIMEOUT_RETRIES } = await import("../src/run.js");
+    expect(CALL_TIMEOUT_MS).toBe(240_000);
+    expect(TIMEOUT_RETRIES).toBe(1);
+  });
+});
+
 describe("cost", () => {
   const M = 1_000_000;
   it("prices input, output, cache reads and cache writes per million tokens", () => {
@@ -249,11 +339,12 @@ describe("narrator streaming", () => {
     expect(seen.join("")).not.toContain("headline");
   });
 
-  it("does not stream when no listener is given", async () => {
+  it("streams even when no listener is given, because the scene is a long reply", async () => {
     const model = scripted([JSON.stringify(next)]);
     const r = await harness(model).gm.narrate({ view, previous: situation, order, digest });
     expect(r.value.headline).toBe("The patrol is taken.");
-    expect(model.doStreamCalls).toHaveLength(0);
+    expect(model.doStreamCalls).toHaveLength(1);
+    expect(model.doGenerateCalls).toHaveLength(0);
   });
 
   it("surfaces a failure in mid-stream as a typed error", async () => {

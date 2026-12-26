@@ -197,6 +197,45 @@ describe("opening position", () => {
     for (const p of world.people) if (p.hiddenNote) expect(playerText.includes(p.hiddenNote.toLowerCase())).toBe(false);
   });
 
+  it("uses only leak markers that are distinctive phrases, never names or everyday words", () => {
+    // The engine refuses a referee's marker under 12 characters or of one word. Content is held to more:
+    // three words, so that no honest sentence about a general or a ford trips over one.
+    const everyday = ["near thing", "house rule", "search parties", "order of march", "reported through", "wondering where", "best fed", "full teams", "past fighting"];
+    for (const f of world.facts) {
+      for (const m of f.leakMarkers) {
+        const words = m.trim().split(/\s+/);
+        expect(m.trim().length, `"${m}" (${f.id}) length`).toBeGreaterThanOrEqual(15);
+        expect(words.length, `"${m}" (${f.id}) words`).toBeGreaterThanOrEqual(3);
+        expect(everyday.includes(m.toLowerCase()), `"${m}" (${f.id}) is everyday speech`).toBe(false);
+      }
+    }
+    // Text the game itself must be free to write: what Charles is unsure of, and the options put to him.
+    const honest = [...situation.unknown, ...situation.suspects, ...situation.knows, ...situation.options.flatMap((o) => [o.plan, o.gain, o.risk]),
+      "It was a near thing.", "Nothing is following them that we can see.", "Nobody knows what Masséna has ordered.", "Bessières is in Spain.",
+      "Whether Junot's corps can still fight is anyone's guess.", "Reynier guards the crossing at Sabugal.", "No search parties have come out.", "Marshal Junot has not moved."].join("\n").toLowerCase();
+    for (const f of world.facts) for (const m of f.leakMarkers) expect(honest.includes(m.toLowerCase()), `"${m}" (${f.id})`).toBe(false);
+  });
+
+  it("states nothing the character could not know, or that will go out of date, as plain truth in notes he reads", () => {
+    const notes = [
+      ...world.places.filter((p) => p.knownToPlayer).map((p) => p.note ?? ""),
+      ...world.people.filter((p) => p.knownToPlayer).map((p) => p.note ?? ""),
+      ...world.routes.filter((r) => r.knownToPlayer).map((r) => r.crossing?.note ?? ""),
+      ...world.units.filter((u) => u.playerCommand).map((u) => u.positionNote ?? ""),
+    ].join("\n");
+    // Whether his own men have been seen is the enemy's knowledge, not his.
+    expect(notes).not.toMatch(/\bNot seen\./);
+    // Hidden facts restated.
+    for (const phrase of ["Hungry but in order", "still dangerous", "few sentries"]) expect(notes, phrase).not.toContain(phrase);
+    // Where the enemy and his friends are belongs in dated beliefs, which age; a note never ages.
+    for (const phrase of ["is camped", "no guard", "is on it", "is near it", "lies between", "Held by", "are up around", "is marching", "waits", "this week", "today"]) expect(notes.toLowerCase(), phrase).not.toContain(phrase.toLowerCase());
+    // Strengths of whole corps appear only in beliefs.
+    for (const figure of ["9,500", "7,000", "13,000", "12,700", "14,000", "24,000", "38,000"]) expect(notes, figure).not.toContain(figure);
+    // And each of those is still something he holds as a belief.
+    const held = world.beliefs.map((b) => b.statement).join("\n");
+    for (const needle of ["no guard upstream", "9,500", "7,000", "13,000", "12,700", "14,000"]) expect(held, needle).toContain(needle);
+  });
+
   it("has fixed and unset facts, and letters only as play supports", () => {
     expect(world.facts.filter((f) => f.status === "unset").map((f) => f.id).sort()).toEqual(
       ["f-almeida-food", "f-junot-condition", "f-massena-orders-now", "f-patrol-rider", "f-river-tomorrow", "f-why-nobody-moved"].sort(),

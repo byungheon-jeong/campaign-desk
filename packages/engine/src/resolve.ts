@@ -90,6 +90,12 @@ export function resolveTurn(worldIn: World, order: ConfirmedOrder, planIn: Refer
     apply(pass ? c.onPass : c.onFail, `check "${c.id}" ${pass ? "onPass" : "onFail"}`);
   }
 
+  /* which unit he is with: only one that stands where he stands */
+  if (w.player.unitId !== undefined && w.units.find((u) => u.id === w.player.unitId)?.placeId !== w.player.placeId) {
+    ctx.events.push({ type: "player_left_unit", payload: { unitId: w.player.unitId } });
+    delete w.player.unitId;
+  }
+
   /* the clock */
   w.now = ctx.to;
   ctx.events.push({ type: "clock_advanced", payload: { from: ctx.from, to: ctx.to } });

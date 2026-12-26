@@ -23,6 +23,11 @@ export type RoleCall<T> = {
   structured: "schema" | "json";
   /** When given, the reply is streamed and this receives the whole text so far after each piece. */
   onText?: (soFar: string) => void | Promise<void>;
+  /**
+   * Ask for the reply as a stream even with no listener. For long replies: the connection then
+   * carries data from the first moment, so a slow answer cannot run into a wait-for-headers limit.
+   */
+  stream?: boolean;
 };
 
 export type RunDeps = {
@@ -31,6 +36,8 @@ export type RunDeps = {
   now: () => number;
   /** Models found not to accept a schema; asked in words from then on. */
   jsonOnly: Set<string>;
+  /** The longest one request may take from start to finish. Defaults to CALL_TIMEOUT_MS. */
+  timeoutMs?: number;
 };
 
 /** Waits before the second and third attempt at a request that failed in transit. */
@@ -41,7 +48,42 @@ const JSON_ONLY_RULE =
 
 type Reply = { text: string; tokens: TokenCounts; cutOff: boolean };
 
+/** The longest one request to a model may take, from sending it to the last piece of the reply. */
+export const CALL_TIMEOUT_MS = 4 * 60 * 1000;
+/** A request that ran out of time is sent again this many times, and no more: each one is long and is paid for. */
+export const TIMEOUT_RETRIES = 1;
+
 class Transient extends Error {}
+class TimedOut extends Error {}
+
+/** Runs `work` under one overall time limit. When the limit passes, the request is aborted and TimedOut is thrown. */
+async function withTimeLimit<T>(ms: number, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new TimedOut());
+      controller.abort();
+    }, ms);
+  });
+  const running = work(controller.signal);
+  // Once the limit has won the race, whatever the abandoned request does next is of no interest.
+  running.catch(() => {});
+  try {
+    return await Promise.race([running, limit]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function timeText(ms: number): string {
+  if (ms >= 60_000) {
+    const m = Math.round(ms / 60_000);
+    return `${m} minute${m === 1 ? "" : "s"}`;
+  }
+  const sec = Math.max(1, Math.round(ms / 1000));
+  return `${sec} second${sec === 1 ? "" : "s"}`;
+}
 
 export async function runRole<T>(call: RoleCall<T>, deps: RunDeps): Promise<AgentResult<T>> {
   const started = deps.now();
@@ -56,10 +98,12 @@ export async function runRole<T>(call: RoleCall<T>, deps: RunDeps): Promise<Agen
   const key = `${call.ref.provider}:${call.ref.model}`;
   let correction: string | undefined;
   let lastErrors: string[] = [];
+  // Counted across the whole call, so that a slow model is never asked more than twice in all on that account.
+  const spent = { timeouts: 0 };
 
   // First attempt, then one more with the validation errors attached.
   for (let round = 0; round < 2; round++) {
-    const reply = await requestWithRetries(call, resolved, deps, key, correction);
+    const reply = await requestWithRetries(call, resolved, deps, key, correction, spent);
     calls.push(reply.tokens);
     const parsed: ReturnType<typeof parseReply<T>> = reply.cutOff
       ? { ok: false, errors: ["The reply ran out of room and was cut off before the JSON was complete. Write a shorter reply."] }
@@ -95,14 +139,27 @@ export function buildMessages(call: Pick<RoleCall<unknown>, "system" | "context"
   return { instructions: { role: "system" as const, content: system, providerOptions: CACHE }, messages };
 }
 
-async function requestWithRetries<T>(call: RoleCall<T>, resolved: ResolvedModel, deps: RunDeps, key: string, correction: string | undefined): Promise<Reply> {
+async function requestWithRetries<T>(call: RoleCall<T>, resolved: ResolvedModel, deps: RunDeps, key: string, correction: string | undefined, spent: { timeouts: number }): Promise<Reply> {
   let failures = 0;
+  const limitMs = deps.timeoutMs ?? CALL_TIMEOUT_MS;
   for (;;) {
     const mode = call.structured === "schema" && !deps.jsonOnly.has(key) ? "schema" : "json";
     try {
-      return await requestOnce(call, resolved, mode, correction);
+      return await withTimeLimit(limitMs, (signal) => requestOnce(call, resolved, mode, correction, signal));
     } catch (e) {
       if (e instanceof AgentError) throw e;
+      if (e instanceof TimedOut) {
+        // A request that ran out of time has already cost its full length. Send it once more at most.
+        if (spent.timeouts >= TIMEOUT_RETRIES) {
+          throw new AgentError({
+            stage: call.role,
+            message: `The model did not finish its answer within ${timeText(limitMs)}, ${spent.timeouts + 1} times running. Nothing has been lost. Try again, or choose a quicker model in Settings.`,
+            retryable: true,
+          });
+        }
+        spent.timeouts++;
+        continue;
+      }
       if (mode === "schema" && rejectsSchema(e)) {
         // The endpoint would not take a schema. Ask in words instead, from now on.
         deps.jsonOnly.add(key);
@@ -118,7 +175,7 @@ async function requestWithRetries<T>(call: RoleCall<T>, resolved: ResolvedModel,
   }
 }
 
-async function requestOnce<T>(call: RoleCall<T>, resolved: ResolvedModel, mode: "schema" | "json", correction: string | undefined): Promise<Reply> {
+async function requestOnce<T>(call: RoleCall<T>, resolved: ResolvedModel, mode: "schema" | "json", correction: string | undefined, abortSignal: AbortSignal): Promise<Reply> {
   const { instructions, messages } = buildMessages(call, mode, correction);
   const common = {
     model: resolved.model,
@@ -127,6 +184,7 @@ async function requestOnce<T>(call: RoleCall<T>, resolved: ResolvedModel, mode: 
     ...(resolved.maxOutputTokens ? { maxOutputTokens: resolved.maxOutputTokens } : {}),
     // Retries are handled here so that they can be counted, reported and tested.
     maxRetries: 0,
+    abortSignal,
     providerOptions: resolved.providerOptions,
     // The schema is sent for the provider to enforce; checking the result is done by zod in runRole.
     ...(mode === "schema" ? { output: Output.object({ schema: jsonSchema(wireSchema(call.schema)) }) } : {}),
@@ -137,13 +195,13 @@ async function requestOnce<T>(call: RoleCall<T>, resolved: ResolvedModel, mode: 
   let finishReason: string;
   let rawFinishReason: string | undefined;
 
-  if (call.onText) {
+  if (call.onText || call.stream) {
     let streamError: unknown;
     const result = streamText({ ...common, onError: ({ error }) => void (streamError = error) });
     text = "";
     for await (const piece of result.textStream) {
       text += piece;
-      await call.onText(text);
+      if (call.onText) await call.onText(text);
     }
     if (streamError !== undefined) throw streamError;
     [usage, finishReason, rawFinishReason] = await Promise.all([result.usage, result.finishReason, result.rawFinishReason]);

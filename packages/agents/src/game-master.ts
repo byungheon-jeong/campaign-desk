@@ -15,6 +15,8 @@ export type Internals = {
   resolve?: (ref: ModelRef, role: RoleName | "connection") => ResolvedModel;
   sleep?: (ms: number) => Promise<void>;
   now?: () => number;
+  /** The overall time limit for one request, in milliseconds. */
+  timeoutMs?: number;
 };
 
 export function createGameMasterWith(config: GameMasterConfig, internals: Internals = {}): GameMaster {
@@ -24,6 +26,7 @@ export function createGameMasterWith(config: GameMasterConfig, internals: Intern
     sleep: internals.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
     now: internals.now ?? Date.now,
     jsonOnly: new Set(),
+    ...(internals.timeoutMs !== undefined ? { timeoutMs: internals.timeoutMs } : {}),
   };
 
   function refFor(role: RoleName): ModelRef {
@@ -45,7 +48,9 @@ export function createGameMasterWith(config: GameMasterConfig, internals: Intern
       // Asked for in words on every provider. The plan's schema (fifteen kinds of effect, many
       // optional fields) is more than providers' schema enforcement accepts, and on Claude the
       // SDK's substitute is a forced tool call, which the current models reject.
-      return runRole({ role: "referee", ref, schema: refereeSchema, structured: "json", ...buildRefereeCall(input) }, deps);
+      // Streamed: at high effort the plan can take minutes, and an unstreamed request that long
+      // dies waiting for the first byte and would then be sent again in full.
+      return runRole({ role: "referee", ref, schema: refereeSchema, structured: "json", stream: true, ...buildRefereeCall(input) }, deps);
     },
 
     async narrate(input, onSceneDelta) {
@@ -64,7 +69,8 @@ export function createGameMasterWith(config: GameMasterConfig, internals: Intern
             }
           }
         : undefined;
-      return runRole({ role: "narrator", ref, schema: narrateSchema, structured: "schema", onText, ...buildNarrateCall(input) }, deps);
+      // Streamed whether or not anyone is listening: the scene is the other long reply.
+      return runRole({ role: "narrator", ref, schema: narrateSchema, structured: "schema", stream: true, onText, ...buildNarrateCall(input) }, deps);
     },
 
     async ask(input) {

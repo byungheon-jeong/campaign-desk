@@ -31,9 +31,7 @@ export function Resolving({ r, order, onRetry, retrying }: { r: ResolvingState; 
       {r.error && (
         <div className="error" role="alert">
           <p><b>The turn has stopped.</b> {r.error.message}</p>
-          {r.error.retryable
-            ? <button type="button" className="btn primary" disabled={retrying} onClick={onRetry}>{retrying ? "Trying again…" : "Retry"}</button>
-            : <p className="quiet">This cannot be retried from here. Check Settings, then reload the page.</p>}
+          <button type="button" className="btn primary" disabled={retrying} onClick={onRetry}>{retrying ? "Trying again…" : "Retry"}</button>
           {r.rolls && <p className="quiet">Dice already thrown are kept. They are never thrown twice.</p>}
         </div>
       )}

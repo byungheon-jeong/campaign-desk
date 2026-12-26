@@ -12,6 +12,7 @@
   --foe: #a23a2e;
   --neutral: #6a665e;
   --river: #5f87a8;
+  --here: #b0741a;
   --accent: #2c4f7c;
   --accent-ink: #ffffff;
   --pass: #2f6b3a;
@@ -40,6 +41,7 @@
     --foe: #e08a7c;
     --neutral: #a8a294;
     --river: #6f9cc0;
+    --here: #e2b25a;
     --accent: #86aede;
     --accent-ink: #14202e;
     --pass: #86c08f;
@@ -121,11 +123,10 @@ tr:last-child td { border-bottom: 0; }
 .north line, .north path { stroke: var(--ink-3); stroke-width: 0.35; fill: none; }
 .north text { fill: var(--ink-3); font-size: 2.4px; }
 .river path { fill: none; stroke: var(--river); stroke-width: 1.5; stroke-linecap: round; opacity: 0.8; }
-.river text { fill: var(--river); font-style: italic; font-family: var(--serif); font-size: 2.5px; }
 .route { stroke: var(--ink-3); stroke-width: 0.35; }
 .route-track { stroke-dasharray: 1.6 0.9; }
 .route-cross_country { stroke-dasharray: 0.4 1.1; stroke-linecap: round; }
-.map-label { fill: var(--ink-3); font-style: italic; font-size: 2.3px; }
+.map text.map-label { fill: var(--ink-3); font-style: italic; font-size: 2.3px; }
 .place { cursor: pointer; }
 .place .dot { fill: var(--card); stroke: var(--ink); stroke-width: 0.45; }
 .place-town .dot { fill: var(--ink); }
@@ -153,6 +154,34 @@ tr:last-child td { border-bottom: 0; }
 .mk-label.kind-stale, .mk-label.kind-lost { opacity: 0.7; font-style: italic; }
 .mk-age { font-weight: 400; }
 .drift { fill: var(--c); fill-opacity: 0.06; stroke: var(--c); stroke-opacity: 0.55; stroke-width: 0.3; stroke-dasharray: 1.2 0.9; }
+.drift.ring-only { fill: none; stroke-opacity: 0.3; stroke-width: 0.25; }
+.frame { fill: none; stroke: var(--line); stroke-width: 0.3; }
+.river-name { fill: var(--river) !important; font-style: italic; font-family: var(--serif) !important; paint-order: stroke; stroke: var(--card); stroke-width: 0.7; stroke-linejoin: round; }
+.place .hit, .off .hit, .marker .hit { fill: transparent; }
+.lbl-hidden { display: none; }
+.place:hover .lbl-hidden, .place.on .lbl-hidden, .marker:hover .lbl-hidden, .marker.on .lbl-hidden { display: inline; }
+.leader { stroke: var(--ink-3); stroke-width: 0.25; }
+.here-halo { fill: var(--here); fill-opacity: 0.22; }
+.here-ring { fill: none; stroke: var(--here); stroke-width: 0.75; }
+.here-label { fill: var(--here) !important; }
+.place.is-here .dot { fill: var(--here); stroke: var(--here); }
+.lg-dot { fill: var(--here); }
+.mk-back { fill: var(--card); stroke: var(--c); stroke-width: 0.45; }
+.mk-sub { font-weight: 400; }
+.off { cursor: pointer; }
+.off path { fill: var(--c); }
+.off.on path { stroke: var(--ink); stroke-width: 0.3; }
+.off-name { fill: var(--c) !important; font-style: italic; paint-order: stroke; stroke: var(--card); stroke-width: 0.7; stroke-linejoin: round; }
+.map-toggle { display: flex; align-items: center; gap: 0.3rem; margin: 0.35rem 0 0.3rem; }
+.map-toggle button { font: inherit; font-size: 0.78rem; padding: 0.12rem 0.6rem; border: 1px solid var(--line-2); border-radius: 4px; background: transparent; color: var(--ink-2); cursor: pointer; }
+.map-toggle button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.map-toggle .quiet { margin-left: 0.4rem; font-size: 0.76rem; }
+.map-off { list-style: none; padding: 0; margin: 0.35rem 0 0; font-size: 0.82rem; }
+.map-off button { display: flex; align-items: baseline; gap: 0.35rem; font: inherit; text-align: left; background: none; border: 0; padding: 0.08rem 0; color: var(--ink-2); cursor: pointer; }
+.map-off button:hover span, .map-off button[aria-pressed="true"] span { color: var(--ink); text-decoration: underline; }
+.map-off svg { width: 14px; height: 10px; flex: none; position: relative; top: 1px; }
+.map-off path { fill: var(--c); }
+.map-group { margin: 0.2rem 0 0 1.1rem; padding: 0; }
 .map-info { min-height: 3.6rem; border-top: 1px solid var(--line); margin-top: 0.3rem; padding-top: 0.45rem; font-size: 0.88rem; }
 .map-legend { list-style: none; padding: 0; margin-top: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; font-size: 0.74rem; color: var(--ink-2); }
 .map-legend li { display: flex; align-items: center; gap: 0.3rem; }

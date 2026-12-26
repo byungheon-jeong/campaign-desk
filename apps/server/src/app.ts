@@ -1,5 +1,5 @@
 /** HTTP surface. Local only: bound to 127.0.0.1, and requests from other sites are refused. */
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,11 +38,20 @@ export function createApp(opts: AppOptions = {}) {
   const listeners = new Set<(e: ServerEvent) => void>();
   const emit = (e: ServerEvent) => listeners.forEach((l) => l(e));
   const makeGameMaster = opts.makeGameMaster ?? ((settings: Settings) => createGameMaster({ settings, getKey: (p) => keys.get(p) }));
-  const game = createGame({ store, keys, makeGameMaster, emit, seed: opts.seed });
+  const hiddenLog = (line: string) => {
+    try {
+      appendFileSync(join(dataDir, "referee.log"), `${new Date().toISOString()} ${line}\n`);
+    } catch {
+      /* logging must never stop play */
+    }
+  };
+  const game = createGame({ store, keys, makeGameMaster, emit, seed: opts.seed, hiddenLog });
 
   const app = new Hono();
   const port = opts.port ?? 4311;
-  const okHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`, "127.0.0.1:5173", "localhost:5173"]);
+  const okHosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+  // The screen's own development server, only when asked for.
+  if (process.env.DESK_DEV === "1") ["127.0.0.1:5173", "localhost:5173"].forEach((h) => okHosts.add(h));
 
   app.use("/api/*", async (c, next) => {
     const host = c.req.header("host") ?? "";

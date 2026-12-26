@@ -33,8 +33,12 @@ export function worldText(world: World): string {
     const crossing = c
       ? `; river crossing: foot ${c.foot ? "yes" : "no"}, horse ${c.horse ? "yes" : "no"}, guns ${c.guns ? "yes" : "no"}${c.note ? ` (${c.note})` : ""}`
       : "";
+    const k = r.knownCrossing;
+    const believed = k
+      ? ` CHARLES STILL BELIEVES this crossing is: foot ${k.foot ? "yes" : "no"}, horse ${k.horse ? "yes" : "no"}, guns ${k.guns ? "yes" : "no"}. He has not observed the change.`
+      : "";
     const hidden = r.knownToPlayer === false ? " NOT KNOWN TO CHARLES." : "";
-    return `- [${r.id}] ${place(r.from)} to ${place(r.to)}: ${r.miles} miles, ${r.kind.replace("_", " ")}${crossing}.${hidden}`;
+    return `- [${r.id}] ${place(r.from)} to ${place(r.to)}: ${r.miles} miles, ${r.kind.replace("_", " ")}${crossing}.${believed}${hidden}`;
   });
 
   const units = world.units.map((u) => {

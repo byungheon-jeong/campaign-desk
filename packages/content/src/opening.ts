@@ -23,23 +23,23 @@ export const PLAYER_COMMAND_TOTALS = { men: 1120, guns: 4, rifles: 430, horse: 6
 /* ───────────── map ───────────── */
 
 const places: WorldInput["places"] = [
-  { id: "sabugal", name: "Sabugal", x: 50, y: 40, kind: "town", bank: "east", note: "Town and bridge on the Côa. Reynier's corps is camped in and around it. No guard posted upstream." },
-  { id: "oak-wood", name: "The oak wood", x: 53, y: 52, kind: "wood", bank: "east", invented: true, note: "Thick oak wood on the east bank, three miles south of Sabugal. The brigade has lain hidden here since the 22nd." },
+  { id: "sabugal", name: "Sabugal", x: 50, y: 40, kind: "town", bank: "east", note: "Town and bridge on the Côa." },
+  { id: "oak-wood", name: "The oak wood", x: 53, y: 52, kind: "wood", bank: "east", invented: true, note: "Thick oak wood on the east bank, three miles south of Sabugal. The brigade came into it on the 22nd." },
   { id: "wood-edge", name: "North edge of the oak wood", x: 52, y: 50.5, kind: "area", bank: "east", invented: true, note: "Open ground and the first trees, about 400 yards from the brigade. The track from the horse ford comes in here." },
-  { id: "horse-ford", name: "The horse ford", x: 50, y: 48, kind: "ford", bank: "none", invented: true, note: "Found by Taylor on the 24th. Horses can cross. Infantry would be chest-deep. No guns. Charles crossed here on the evening of the 26th." },
-  { id: "upper-ford", name: "The upper ford", x: 51, y: 60, kind: "ford", bank: "none", invented: true, note: "The shepherd's ford, two miles south of the wood. Waist-deep on firm gravel. Proved by Captain Ormsby in the dark of 26–27 March: foot yes, horse yes, guns no." },
-  { id: "barn", name: "Wellington's barn", x: 30, y: 46, kind: "hq", bank: "west", invented: true, note: "Wellington's headquarters on the west bank, about two hours' ride from the wood by night. About 14,000 men are up around it." },
-  { id: "west-road", name: "Road behind Wellington", x: 8, y: 52, kind: "area", bank: "west", invented: true, note: "Where the rest of Wellington's army is marching up, a day behind. Due on the 28th." },
-  { id: "ridge", name: "The ridge above Junot", x: 60, y: 53, kind: "ridge", bank: "east", invented: true, note: "Wet, bare ridge where the scouts lie. It looks down on Junot's fires to the east. From its northern spur a man with a glass can see Sabugal." },
-  { id: "junot-camp", name: "Junot's bivouac", x: 64, y: 54, kind: "camp", bank: "east", invented: true, note: "Five miles south-east of Sabugal, on the hill road towards Alfaiates. Very quiet, with few sentries." },
-  { id: "tracks", name: "The tracks towards Alfaiates", x: 75, y: 56, kind: "area", bank: "east", invented: true, note: "Hill tracks between Junot and Alfaiates, where Sánchez waits and the French couriers ride." },
+  { id: "horse-ford", name: "The horse ford", x: 50, y: 48, kind: "ford", bank: "none", invented: true, note: "Found by Taylor on the 24th. When Charles crossed here on the evening of the 26th, horses could cross, infantry would have been chest-deep, and guns could not." },
+  { id: "upper-ford", name: "The upper ford", x: 51, y: 60, kind: "ford", bank: "none", invented: true, note: "The shepherd's ford, two miles south of the wood. Proved by Captain Ormsby in the dark of 26–27 March, when it was waist-deep on firm gravel: foot yes, horse yes, guns no." },
+  { id: "barn", name: "Wellington's barn", x: 30, y: 46, kind: "hq", bank: "west", invented: true, note: "A barn on the west bank, about two hours' ride from the wood by night. Wellington had his headquarters in it on the evening of the 26th." },
+  { id: "west-road", name: "Road behind Wellington", x: 8, y: 52, kind: "area", bank: "west", invented: true, note: "The road up from the west, about a day's march behind the barn." },
+  { id: "ridge", name: "The ridge above Junot", x: 60, y: 53, kind: "ridge", bank: "east", invented: true, note: "Wet, bare ridge east of the wood. It looks down on the bivouac ground to the east. From its northern spur a man with a glass can see Sabugal." },
+  { id: "junot-camp", name: "Junot's bivouac", x: 64, y: 54, kind: "camp", bank: "east", invented: true, note: "Five miles south-east of Sabugal, on the hill road towards Alfaiates. Charles counted camp fires here on the night of the 25th." },
+  { id: "tracks", name: "The tracks towards Alfaiates", x: 75, y: 56, kind: "area", bank: "east", invented: true, note: "Hill tracks between the bivouac ground and Alfaiates. French couriers have ridden them." },
   { id: "alfaiates", name: "Alfaiates", x: 88, y: 50, kind: "village", bank: "east", note: "Where the roads to Spain meet. Charles and Sánchez shut the road here from 18 to 22 March and took about 60 wagons." },
-  { id: "south-hills", name: "The hills to the south", x: 61, y: 73, kind: "area", bank: "east", invented: true, note: "Empty hill country south of the wood. The brigade's way out if it is found, and the only one the guns can take." },
-  { id: "rapoula", name: "The ford at Rapoula", x: 51, y: 30, kind: "ford", bank: "none", note: "Below Sabugal. The riflemen and guns held it from 18 to 22 March, before the rain. Not tried since the river rose, and Reynier now lies between it and the brigade." },
-  { id: "guarda-road", name: "The Guarda road", x: 16, y: 13, kind: "area", bank: "west", note: "The road north-west from Sabugal towards Guarda. Ney's corps is on it, about a day's march off." },
+  { id: "south-hills", name: "The hills to the south", x: 61, y: 73, kind: "area", bank: "east", invented: true, note: "Empty hill country south of the wood. The way out named in the breakout plan, and the only one guns can take." },
+  { id: "rapoula", name: "The ford at Rapoula", x: 51, y: 30, kind: "ford", bank: "none", note: "Below Sabugal. The riflemen and guns held it from 18 to 22 March, before the rain. Not tried since the river rose on the 23rd." },
+  { id: "guarda-road", name: "The Guarda road", x: 16, y: 13, kind: "area", bank: "west", note: "The road north-west from Sabugal towards Guarda. This point is about a day's march from Sabugal." },
   { id: "guarda", name: "Guarda", x: 5, y: 4, kind: "town", bank: "west", note: "Hill town to the north-west. The French passed through it going south and coming back." },
-  { id: "almeida-way", name: "Towards Almeida", x: 56, y: 3, kind: "area", bank: "east", note: "The fortress of Almeida lies well to the north, off this sketch. Drouet's corps is near it." },
-  { id: "rodrigo-way", name: "Towards Ciudad Rodrigo", x: 96, y: 14, kind: "area", bank: "east", note: "The French base in Spain, north-east of Alfaiates, off this sketch. Bread for Masséna's army comes from here." },
+  { id: "almeida-way", name: "Towards Almeida", x: 56, y: 3, kind: "area", bank: "east", note: "The fortress of Almeida, well to the north, off this sketch." },
+  { id: "rodrigo-way", name: "Towards Ciudad Rodrigo", x: 96, y: 14, kind: "area", bank: "east", note: "The French base in Spain, north-east of Alfaiates, off this sketch. Bread for Masséna's army has come from here." },
   { id: "coria-way", name: "The mountains towards Coria", x: 84, y: 92, kind: "area", bank: "east", note: "Nearly empty hills on the way to Coria and Plasencia. Masséna marched into them and starved." },
   { id: "massena-hq", name: "Masséna's headquarters", x: 31, y: 24, kind: "area", bank: "west", invented: true, knownToPlayer: false, note: "Not fixed by play beyond 'spread along the roads, with Masséna'. Placed between Ney and Sabugal." },
   { id: "far-away", name: "Off the map", x: 4, y: 96, kind: "area", bank: "none", note: "Lisbon, Coimbra, Trancoso, Badajoz, England. People here can only be reached by letter." },
@@ -53,7 +53,7 @@ const routes: WorldInput["routes"] = [
   { id: "r-wood-upperford", from: "oak-wood", to: "upper-ford", miles: 2, kind: "track" },
   { id: "r-upperford-barn", from: "upper-ford", to: "barn", miles: 6, kind: "cross_country", crossing: { foot: true, horse: true, guns: false, note: "Waist-deep on firm gravel. Proved for foot and horse. The bed will not take guns." } },
   { id: "r-horseford-barn", from: "horse-ford", to: "barn", miles: 5, kind: "cross_country", crossing: { foot: false, horse: true, guns: false, note: "Horses can cross. Infantry would be chest-deep in a strong stream. No guns." } },
-  { id: "r-sabugal-barn", from: "sabugal", to: "barn", miles: 5.5, kind: "road", crossing: { foot: true, horse: true, guns: true, note: "The bridge at Sabugal. Held by Reynier." } },
+  { id: "r-sabugal-barn", from: "sabugal", to: "barn", miles: 5.5, kind: "road", crossing: { foot: true, horse: true, guns: true, note: "The bridge at Sabugal." } },
   { id: "r-wood-ridge", from: "oak-wood", to: "ridge", miles: 2, kind: "cross_country" },
   { id: "r-ridge-junot", from: "ridge", to: "junot-camp", miles: 1, kind: "cross_country" },
   { id: "r-sabugal-junot", from: "sabugal", to: "junot-camp", miles: 5, kind: "road" },
@@ -106,7 +106,7 @@ const units: WorldInput["units"] = [
   {
     id: "rifles", name: "Riflemen and light infantry", side: "allied", commanderId: "ormsby", playerCommand: true,
     composition: [{ arm: "rifles", men: 430 }],
-    placeId: "oak-wood", positionNote: "Standing to among the trees, facing north. Not seen.",
+    placeId: "oak-wood", positionNote: "Standing to among the trees, facing north.",
     posture: "hidden", fatigue: 1, ammoPct: 80, foodDays: 2,
   },
   {
@@ -251,7 +251,7 @@ const people: WorldInput["people"] = [
   {
     id: "shepherd", name: "The shepherd", role: "Local guide", side: "neutral", invented: true,
     placeId: "oak-wood",
-    note: "An old man of the Sabugal hills who swore there was a better ford higher up, and was right. With the riflemen in the wood.",
+    note: "An old man of the Sabugal hills who swore there was a better ford higher up, and was right. He guided the riflemen to it.",
     hiddenNote: "No private aims were set in play. His name was never given.",
   },
   {
@@ -295,7 +295,7 @@ const people: WorldInput["people"] = [
   {
     id: "harriet", name: "Lady Harriet Manners", role: "Charles's wife", side: "allied",
     placeId: "far-away",
-    note: "In Lisbon since 1809, in a house in the Buenos Ayres district. She fed the refugees through the winter by paying them wages, and is trusted by Wellington and the Regency. Charles has not seen her for nearly three years. No letter from her has reached him this week.",
+    note: "In Lisbon since 1809, in a house in the Buenos Ayres district. She fed the refugees through the winter by paying them wages, and is trusted by Wellington and the Regency. Charles has not seen her for nearly three years. No letter from her reached him in the week before 27 March.",
     hiddenNote: "Her work from mid-March (boats, bread and shoes for Beresford; colours for the mounted Portuguese) is provisional in the household story and is not known to Charles. Treat nothing after 27 March as fixed.",
   },
   {
@@ -306,7 +306,7 @@ const people: WorldInput["people"] = [
   {
     id: "reynier", name: "General Reynier", role: "Commanding the French corps at Sabugal", side: "french",
     placeId: "sabugal", unitId: "reynier",
-    note: "About 9,500 men. Hungry but in order. He has posted no guard upstream.",
+    note: "His corps halted at Sabugal on about the 23rd, and Charles has watched it since. A captain of his staff, taken early in March, gave away the turn south.",
     hiddenNote: "Careless upstream because he thinks only guerrillas are east of the river. Waiting for Junot and puzzled by the silence, but not alarmed.",
   },
   {
@@ -318,19 +318,19 @@ const people: WorldInput["people"] = [
   {
     id: "ney", name: "Marshal Ney", role: "Commanding the French rearguard", side: "french",
     placeId: "guarda-road", unitId: "ney",
-    note: "The best of them, and still dangerous. Charles has left him alone throughout the retreat.",
+    note: "Charles rates him the best of the French marshals, and has left him alone throughout the retreat.",
     hiddenNote: "House rule: he survives this campaign whatever happens. He obeyed the order to turn south and has not broken with Masséna.",
   },
   {
     id: "massena", name: "Marshal Masséna", role: "Commanding the French Army of Portugal", side: "french",
     placeId: "massena-hq", unitId: "french-reserve",
-    note: "Turned south for Coria on about 8 March, starved, and turned for home on about 22 March. Where he is today, and what he has ordered, Charles does not know.",
+    note: "Turned south for Coria on about 8 March, starved, and turned for home on about 22 March.",
     hiddenNote: "With the cavalry, guns and staff on the roads between Ney and Sabugal. His orders since the couriers began to get through are not set.",
   },
   {
     id: "drouet", name: "General Drouet", role: "Commanding the French corps near Almeida", side: "french",
     placeId: "almeida-way", unitId: "drouet",
-    note: "About 12,700 near Almeida. One of his patrols found the brigade's camp in mid-March.",
+    note: "One of his patrols found the brigade's resting camp in mid-March.",
   },
 ];
 
@@ -341,31 +341,31 @@ const facts: WorldInput["facts"] = [
     id: "f-order-of-march",
     statement: "Masséna's plan for getting home: Reynier stops at Sabugal and guards the crossing; Junot comes out of the hills and goes by in rear of him towards Alfaiates and Spain; Ney holds the rear near Guarda until Junot is clear, then crosses too. Charles has only guessed at this from where the corps stand.",
     status: "fixed",
-    leakMarkers: ["order of march", "until Junot is clear", "guards the crossing"],
+    leakMarkers: ["Masséna's plan for getting home", "until Junot is clear", "goes by in rear of him"],
   },
   {
     id: "f-three-waiting",
     statement: "Junot got ahead unseen and nobody on the French side has heard from him since. Reynier is waiting for Junot and wondering where he is. Junot is resting and assumes he has been reported through. Ney is waiting to be told the road is clear.",
     status: "fixed",
-    leakMarkers: ["wondering where", "reported through", "nobody has heard from him"],
+    leakMarkers: ["wondering where Junot is", "assumes he has been reported through", "nobody on the French side has heard from him"],
   },
   {
     id: "f-silence-not-alarm",
     statement: "The French did not take the two days of missing couriers as a warning (it was a near thing), and they suspect no formed enemy east of the Côa. Nobody was sent out to hunt for the lost riders.",
     status: "fixed",
-    leakMarkers: ["search parties", "near thing", "taken as a warning"],
+    leakMarkers: ["missing couriers as a warning", "silence as a warning", "hunt for the lost riders"],
   },
   {
     id: "f-crossing-seen",
     statement: "Charles's party of about ten was watched as it crossed the horse ford on the evening of 26 March. Who watched, and exactly what was reported at Sabugal, play did not say.",
     status: "fixed",
-    leakMarkers: ["watched as it crossed", "reported at Sabugal"],
+    leakMarkers: ["watched as it crossed", "was watched crossing the horse ford"],
   },
   {
     id: "f-only-a-patrol",
     statement: "Reynier very nearly sent infantry with the patrol and did not. As of 15:00 nothing is following the dragoons: no infantry is on the track from Sabugal.",
     status: "fixed",
-    leakMarkers: ["nothing is following", "very nearly sent infantry", "no infantry is on the track"],
+    leakMarkers: ["nothing is following the dragoons", "very nearly sent infantry", "no infantry is on the track"],
   },
   {
     id: "f-patrol-sight",
@@ -377,50 +377,50 @@ const facts: WorldInput["facts"] = [
     id: "f-ford-unknown-to-french",
     statement: "The French pickets heard nothing while the upper ford was being tried. As of 15:00 no Frenchman knows that ford exists.",
     status: "fixed",
-    leakMarkers: ["no Frenchman knows"],
+    leakMarkers: ["no Frenchman knows that ford", "no Frenchman knows of the upper ford"],
   },
   {
     id: "f-french-condition",
     statement: "Condition of the French on 26–27 March: Reynier hungry but in order; Ney's corps the best and still dangerous; the cavalry and train have horses dying and few guns with full teams; Drouet's corps is the best fed, but many are raw. About 34,000 are in the retreat, plus Drouet.",
     status: "fixed",
-    leakMarkers: ["horses dying", "full teams", "many are raw", "best fed"],
+    leakMarkers: ["train have horses dying", "few guns with full teams", "best fed, but many are raw"],
   },
   {
     id: "f-ney-obeyed",
     statement: "Ney did not refuse the march south and was not dismissed; he has not broken with Masséna.",
     status: "fixed",
-    leakMarkers: ["was not dismissed", "broken with Masséna"],
+    leakMarkers: ["Ney was not dismissed", "has not broken with Masséna", "did not refuse the march south"],
   },
   {
     id: "f-no-bread-from-bessieres",
     statement: "Bessières did not send plenty of bread to Masséna in March.",
     status: "fixed",
-    leakMarkers: ["Bessières"],
+    leakMarkers: ["Bessières did not send", "plenty of bread to Masséna"],
   },
   {
     id: "f-ney-house-rule",
     statement: "House rule: Marshal Ney must not be killed, to protect the wider history. He may be beaten, wounded lightly or embarrassed, never killed or crippled.",
     status: "fixed",
-    leakMarkers: ["must not be killed", "house rule"],
+    leakMarkers: ["Ney must not be killed", "never killed or crippled", "protect the wider history"],
   },
   // ── not fixed by play; the referee must fix each before it affects a result ──
   {
     id: "f-junot-condition",
     statement: "UNSET: whether Junot's corps can still fight. Play said only that it is very quiet with few sentries, and that it alone 'might be past fighting'. Charles failed to learn it.",
     status: "unset",
-    leakMarkers: ["past fighting"],
+    leakMarkers: ["Junot's corps is past fighting", "Junot's corps is fit to fight"],
   },
   {
     id: "f-why-nobody-moved",
     statement: "UNSET: why Junot and Ney have still not moved by 15:00 although the couriers have been getting through since the night of the 26th.",
     status: "unset",
-    leakMarkers: ["reason neither has moved"],
+    leakMarkers: ["the reason neither has moved"],
   },
   {
     id: "f-massena-orders-now",
     statement: "UNSET: what Masséna has actually ordered since the couriers began to arrive again, and exactly where he is.",
     status: "unset",
-    leakMarkers: ["Masséna has ordered"],
+    leakMarkers: ["Masséna's present orders are", "Masséna's headquarters is at"],
   },
   {
     id: "f-patrol-rider",
@@ -438,7 +438,7 @@ const facts: WorldInput["facts"] = [
     id: "f-river-tomorrow",
     statement: "UNSET: whether the Côa falls by the 28th. It did not fall by the 27th.",
     status: "unset",
-    leakMarkers: ["river falls by"],
+    leakMarkers: ["the river falls by the 28th", "the Côa falls by the 28th"],
   },
 ];
 
