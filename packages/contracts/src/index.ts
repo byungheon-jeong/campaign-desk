@@ -132,10 +132,18 @@ export type Component = z.infer<typeof Component>;
 export const Posture = z.enum(["hidden", "camped", "marching", "deployed", "watching", "crossing", "resting", "routed"]);
 export type Posture = z.infer<typeof Posture>;
 
+/** How big a formation is, for the symbol it is drawn with. */
+export const Echelon = z.enum(["army", "corps", "division", "brigade", "detachment", "garrison", "irregulars"]);
+export type Echelon = z.infer<typeof Echelon>;
+export const Branch = z.enum(["infantry", "cavalry", "artillery", "mixed"]);
+export type Branch = z.infer<typeof Branch>;
+
 export const Unit = z.object({
   id: z.string(),
   name: z.string(),
   side: Side,
+  /** Absent = reckoned from its numbers. Set it for garrisons, irregulars, or a formation whose rank its numbers hide. */
+  echelon: Echelon.optional(),
   commanderId: z.string().optional(),
   /** Under the player's command. */
   playerCommand: z.boolean().default(false),
@@ -280,6 +288,8 @@ export const TheatreForce = z.object({
    *           army, the character's own brigade, a garrison beside a field force).
    */
   scale: z.enum(["both", "theatre", "inset"]).default("both"),
+  echelon: Echelon.default("corps"),
+  branch: Branch.default("infantry"),
 });
 export type TheatreForce = z.infer<typeof TheatreForce>;
 
@@ -349,7 +359,14 @@ export const Strategic = z.object({
   /** The great powers and where each stands, for a small map of Europe. */
   powers: z.array(z.object({ id: z.string(), name: z.string(), lon: z.number(), lat: z.number(), stance: z.enum(["french_empire", "french_ally", "at_war_with_france", "neutral", "occupied", "in_revolt"]), note: z.string() })),
   /** Outline of Europe for that small map. Real geography. */
-  europe: z.object({ bounds: GeoBounds, coast: z.array(z.array(GeoPoint)) }).optional(),
+  europe: z
+    .object({
+      bounds: GeoBounds,
+      coast: z.array(z.array(GeoPoint)),
+      /** Lands to shade by the stance of the power that holds them. Modern outlines stand in for the borders of the day. */
+      lands: z.array(z.object({ name: z.string(), powerId: z.string().optional(), rings: z.array(z.array(GeoPoint)) })).default([]),
+    })
+    .optional(),
   /** How this timeline differs from real history, oldest first. Out-of-character knowledge, shown as such. */
   divergences: z.array(Divergence),
   /** What to watch next, as the character's circle would see it. */
@@ -415,6 +432,15 @@ export const MapMarker = z.object({
   tier: z.enum(["clear", "likely", "unknown"]).default("likely"),
   /** For stale markers: how far the subject could have moved since, in schematic units. */
   driftRadius: z.number().default(0),
+  /**
+   * Where the subject could have got to since the last word of it, as closed outlines on the 0..100 grid.
+   * It widens with every hour, runs out along the roads, and hardly at all over steep or wooded ground;
+   * the bigger the formation, the more it is tied to the roads. Reckoned only from ground the character knows.
+   */
+  driftArea: z.array(z.array(z.tuple([z.number(), z.number()]))).default([]),
+  /** Rank and arm as the character understands them, for the symbol. */
+  echelon: Echelon.default("brigade"),
+  branch: Branch.default("infantry"),
 });
 export type MapMarker = z.infer<typeof MapMarker>;
 
@@ -595,6 +621,8 @@ export const Effect = z.discriminatedUnion("type", [
     heading: z.array(GeoPoint).optional(),
     note: z.string().optional(),
     certainty: Confidence.optional(),
+    echelon: Echelon.optional(),
+    branch: Branch.optional(),
     /** True to take the force off the sheet (destroyed, merged, gone from the theatre). */
     remove: z.boolean().default(false),
   }),

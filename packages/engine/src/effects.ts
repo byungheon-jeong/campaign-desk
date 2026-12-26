@@ -608,6 +608,8 @@ export function applyEffect(w: World, e: Effect, ctx: Ctx): string[] {
         const f: TheatreForce = {
           id: e.forceId,
           scale: "both",
+          echelon: e.echelon ?? "corps",
+          branch: e.branch ?? "infantry",
           name: e.name!,
           side: e.side!,
           ...(e.commander !== undefined ? { commander: e.commander } : {}),
@@ -632,6 +634,8 @@ export function applyEffect(w: World, e: Effect, ctx: Ctx): string[] {
       const said: string[] = [];
       if (e.name !== undefined && e.name !== f.name) (said.push(`now known as ${e.name}`), (f.name = e.name));
       if (e.side !== undefined) f.side = e.side;
+      if (e.echelon !== undefined) f.echelon = e.echelon;
+      if (e.branch !== undefined) f.branch = e.branch;
       if (e.commander !== undefined && e.commander !== f.commander) ((f.commander = e.commander), said.push(`now under ${e.commander}`));
       if (e.strengthText !== undefined && e.strengthText !== f.strengthText) ((f.strengthText = e.strengthText), said.push(`strength now ${e.strengthText}`));
       if ((e.lon !== undefined && e.lon !== f.lon) || (e.lat !== undefined && e.lat !== f.lat)) said.push("it has moved on the sheet");

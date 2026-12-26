@@ -706,3 +706,17 @@ tr.fail .mark { color: var(--fail); }
 .oa-case { stroke-width: 3.8; }
 .op-foot { flex-direction: column; gap: 0.2rem; }
 .op-credit { white-space: normal; }
+
+/* The one unit symbol (UnitIcon.tsx). */
+.ui-body { fill: var(--c); stroke: var(--halo, var(--card)); stroke-width: 0.4; }
+.ui-inner { fill: none; stroke: var(--halo, var(--card)); stroke-width: 0.3; }
+.ui-mark path, path.ui-mark { fill: none; stroke: var(--halo, var(--card)); stroke-width: 0.38; stroke-opacity: 0.9; }
+.ui-dot { fill: var(--halo, var(--card)); }
+.ui-top { fill: var(--c); stroke: var(--c); stroke-width: 0.3; stroke-linejoin: round; }
+.ui text.ui-pips { font-family: var(--sans); font-size: 1.5px; font-weight: 800; letter-spacing: 0.12px; fill: var(--c); paint-order: stroke; stroke: var(--halo, var(--card)); stroke-width: 0.5; stroke-linejoin: round; }
+.ui-likely .ui-body { stroke: var(--c); stroke-width: 0.5; }
+.ui-under, .ui-back { fill: var(--card); stroke: var(--c); stroke-width: 0.4; }
+.ui-under { stroke: none; }
+.ui-ghost .ui-body { fill: var(--card); fill-opacity: 0.55; stroke: var(--c); stroke-width: 0.5; stroke-dasharray: 0.9 0.7; stroke-opacity: 0.8; }
+.ui-ghost .ui-inner { stroke: var(--c); stroke-opacity: 0.5; }
+.ui text.ui-q { fill: var(--c); font-weight: 700; opacity: 0.85; stroke: none; }
