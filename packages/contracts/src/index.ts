@@ -62,6 +62,12 @@ export const Route = z.object({
   /** Present when the route crosses the river. Says which arms can use it. */
   crossing: Crossing.optional(),
   /**
+   * The line the road really takes between its two places, as waypoints on the 0..100 grid
+   * (ends not included). Roads wind: they follow valleys, climb spurs, turn at fords.
+   * Absent = drawn straight. Drawing only; `miles` is what the rules use.
+   */
+  path: z.array(z.tuple([z.number(), z.number()])).optional(),
+  /**
    * What the character believes about the crossing, when that differs from the truth
    * (for example a ford that has changed out of his sight). Absent = he knows the true state.
    * The view shows this in place of `crossing` and never carries the field itself.
@@ -98,6 +104,23 @@ export const MapSketch = z.object({
       }),
     )
     .default([]),
+  /**
+   * Continuous height of the ground over the whole sheet, so the map can show relief everywhere:
+   * shading, contour lines, spot heights. A grid of `cols` by `rows` heights in metres, row by row
+   * from the north-west corner; column 0 is x = 0, the last column x = 100, likewise rows for y.
+   * It must agree with `terrain`, the rivers and the places (rivers lie in valleys, ridges stand up).
+   */
+  elevation: z
+    .object({
+      cols: z.number().int().min(8).max(160),
+      rows: z.number().int().min(8).max(160),
+      heights: z.array(z.number()),
+      /** Shown on the map: how far the ground is surveyed and how far drawn for the sketch. */
+      caveat: z.string(),
+      /** Named summits and low points worth marking, with their heights. */
+      spots: z.array(z.object({ name: z.string().optional(), x: z.number(), y: z.number(), metres: z.number() })).default([]),
+    })
+    .optional(),
 });
 export type MapSketch = z.infer<typeof MapSketch>;
 
