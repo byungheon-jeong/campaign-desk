@@ -417,6 +417,11 @@ export const RefereePlan = z.object({
   checks: z.array(Check).max(5),
   /** Why play stops here: what now needs the character's decision. Player-safe. */
   stopsBecause: z.string(),
+  /**
+   * Things the referee had to guess for want of a source (ground, real dispositions, period practice).
+   * The app looks them up after the turn and files the notes for later turns. Plain questions, at most three.
+   */
+  researchRequests: z.array(z.string()).max(3).default([]),
 });
 export type RefereePlan = z.infer<typeof RefereePlan>;
 
@@ -453,9 +458,71 @@ export const PlayerDigest = z.object({
 });
 export type PlayerDigest = z.infer<typeof PlayerDigest>;
 
+/* ───────────── memory and research ─────────────
+ * Long memory is a shelf of entries, each for one audience:
+ *   player  = what the character lived through or knows. May go to any role.
+ *   hidden  = the referee's record: reasoning, sealed rolls, enemy doings. Referee and reveal only.
+ *   outside = real-world research, out of character. Referee, reveal, and the out-of-character
+ *             answerer; never the narrator or interpreter. Entries marked `spoiler` tell what really
+ *             happened after the campaign's present date and are kept from the player unless he asks.
+ */
+export const MemoryAudience = z.enum(["player", "hidden", "outside"]);
+export type MemoryAudience = z.infer<typeof MemoryAudience>;
+
+/** turn = one resolved turn. chapter = a summary that replaces older turns. story = imported history. research = a sourced note. */
+export const MemoryKind = z.enum(["turn", "chapter", "story", "research"]);
+export type MemoryKind = z.infer<typeof MemoryKind>;
+
+export const Source = z.object({ title: z.string(), url: z.string(), quote: z.string().optional() });
+export type Source = z.infer<typeof Source>;
+
+export const MemoryEntry = z.object({
+  id: z.string(),
+  kind: MemoryKind,
+  audience: MemoryAudience,
+  /** When in the story it belongs (start of the span for chapters). Absent for timeless notes. */
+  gameDate: GameTime.optional(),
+  title: z.string(),
+  text: z.string(),
+  /** Names of people, places and units it concerns, lower case, for finding it again. */
+  tags: z.array(z.string()).default([]),
+  sources: z.array(Source).default([]),
+  spoiler: z.boolean().default(false),
+  turnSeq: z.number().int().optional(),
+  /** Set when a chapter has replaced this entry in everyday use. It is still kept and searchable. */
+  foldedInto: z.string().optional(),
+  createdAt: z.string(),
+});
+export type MemoryEntry = z.infer<typeof MemoryEntry>;
+
+/** What a role is handed from the shelf for one call. Built by code; the role never searches by itself. */
+export const MemoryPack = z.object({
+  /** Chapter summaries, oldest first. */
+  chapters: z.array(MemoryEntry),
+  /** The last few turns in full, oldest first. */
+  recent: z.array(MemoryEntry),
+  /** Older entries (turns, story, research) picked because they mention what is in play now. */
+  relevant: z.array(MemoryEntry),
+});
+export type MemoryPack = z.infer<typeof MemoryPack>;
+
+/** What the researcher returns. Every claim that matters carries a source. */
+export const ResearchNote = z.object({
+  title: z.string(),
+  /** The answer in plain words, short. Says plainly what could not be found. */
+  answer: z.string(),
+  sources: z.array(Source),
+  tags: z.array(z.string()).default([]),
+  /** True when the answer reveals real events after the campaign's present date in the same theatre. */
+  spoiler: z.boolean(),
+  /** A spoiler-free version, when one can be given (ground, organisation, period practice). */
+  safeAnswer: z.string().optional(),
+});
+export type ResearchNote = z.infer<typeof ResearchNote>;
+
 /* ───────────── asking ───────────── */
 
-export const AskMode = z.enum(["charles", "outside", "reveal"]);
+export const AskMode = z.enum(["charles", "outside", "reveal", "research"]);
 export type AskMode = z.infer<typeof AskMode>;
 
 export const QAEntry = z.object({
@@ -467,6 +534,10 @@ export const QAEntry = z.object({
   answer: z.string(),
   /** Set when an in-character answer thinks the question really needs stepping outside. */
   suggestOutside: z.boolean().default(false),
+  /** Research answers: where it came from. */
+  sources: z.array(z.object({ title: z.string(), url: z.string() })).default([]),
+  /** Research answers: true when the answer tells what really happened next and could spoil the game. */
+  spoiler: z.boolean().default(false),
 });
 export type QAEntry = z.infer<typeof QAEntry>;
 
@@ -514,11 +585,12 @@ export type ProviderId = z.infer<typeof ProviderId>;
 export const ModelRef = z.object({ provider: ProviderId, model: z.string() });
 export type ModelRef = z.infer<typeof ModelRef>;
 
-export const RoleName = z.enum(["interpreter", "referee", "narrator", "ask", "reveal"]);
+export const RoleName = z.enum(["interpreter", "referee", "narrator", "ask", "reveal", "researcher", "chronicler"]);
 export type RoleName = z.infer<typeof RoleName>;
 
 export const Settings = z.object({
-  roles: z.record(RoleName, ModelRef),
+  /** Roles left out fall back: researcher → ask's model, chronicler → narrator's. */
+  roles: z.partialRecord(RoleName, ModelRef),
   /** Base URL for the "custom" provider: any OpenAI-compatible endpoint, including local ones. */
   customBaseUrl: z.string().optional(),
   budget: z.object({ perTurnUsd: z.number(), perMonthUsd: z.number() }),
@@ -550,7 +622,9 @@ export type AgentResult<T> = { value: T; usage: Usage; model: ModelRef; ms: numb
  * can be handed a World. Everything else is fed a PlayerView and so cannot leak.
  */
 export interface GameMaster {
-  interpret(input: { view: PlayerView; situation: Situation; orderText: string; previous?: ReadBack }): Promise<AgentResult<ReadBack>>;
+  // `memory` on interpret, narrate and ask must hold only "player" entries (ask may also be given
+  // "outside" entries that are not spoilers). The roles check this and refuse otherwise.
+  interpret(input: { view: PlayerView; situation: Situation; orderText: string; previous?: ReadBack; memory?: MemoryPack }): Promise<AgentResult<ReadBack>>;
   referee(input: {
     world: World;
     situation: Situation;
@@ -559,15 +633,32 @@ export interface GameMaster {
     recent: Array<{ seq: number; order: string; reasoning: string; rolls: Roll[] }>;
     /** Present on a retry: what the engine rejected last time. */
     rejected?: string[];
+    /** All three audiences. */
+    memory?: MemoryPack;
   }): Promise<AgentResult<RefereePlan>>;
   narrate(
-    input: { view: PlayerView; previous: Situation; order: ConfirmedOrder; digest: PlayerDigest; rejected?: string[] },
+    input: { view: PlayerView; previous: Situation; order: ConfirmedOrder; digest: PlayerDigest; rejected?: string[]; memory?: MemoryPack },
     onSceneDelta?: (text: string) => void,
   ): Promise<AgentResult<Situation>>;
   /** In character, or out of character without hidden truth. The model says which it answered as. */
-  ask(input: { view: PlayerView; situation: Situation; question: string; history: QAEntry[] }): Promise<AgentResult<{ mode: "charles" | "outside"; answer: string; suggestOutside: boolean }>>;
+  ask(input: { view: PlayerView; situation: Situation; question: string; history: QAEntry[]; memory?: MemoryPack }): Promise<AgentResult<{ mode: "charles" | "outside"; answer: string; suggestOutside: boolean }>>;
   /** Out of character with hidden truth. Only on the player's explicit confirmation. */
-  reveal(input: { world: World; situation: Situation; question: string }): Promise<AgentResult<{ answer: string }>>;
+  reveal(input: { world: World; situation: Situation; question: string; memory?: MemoryPack }): Promise<AgentResult<{ answer: string }>>;
+  /**
+   * Looks a question up in real sources (the web, the imported story) and returns a sourced note.
+   * `setting` says what the campaign is and its present date, so the researcher can tell a spoiler.
+   * `known` are notes already on the shelf; `searchStory` lets it consult the imported story.
+   * Never given the hidden record.
+   */
+  research(input: {
+    question: string;
+    setting: string;
+    now: GameTime;
+    known: MemoryEntry[];
+    searchStory?: (query: string) => MemoryEntry[];
+  }): Promise<AgentResult<ResearchNote>>;
+  /** Folds older entries of one audience into a chapter. Sees only those entries. */
+  summarise(input: { audience: MemoryAudience; entries: MemoryEntry[]; setting: string }): Promise<AgentResult<{ title: string; text: string; tags: string[] }>>;
 }
 
 export type GameMasterConfig = {
@@ -618,9 +709,30 @@ export interface Store {
   spentThisMonthUsd(): number;
   /** Copies the database file to the backups folder. Returns the path. */
   backup(label: string): string;
+  addMemory(entry: MemoryEntry): void;
+  /**
+   * Full-text search, best first. Only the audiences asked for are ever returned.
+   * Folded entries are included only when `includeFolded` is set.
+   */
+  searchMemory(args: { query: string; audiences: MemoryAudience[]; kinds?: MemoryKind[]; limit?: number; includeSpoilers?: boolean; includeFolded?: boolean }): MemoryEntry[];
+  /** Newest last. */
+  listMemory(args: { audiences: MemoryAudience[]; kinds?: MemoryKind[]; includeSpoilers?: boolean; includeFolded?: boolean }): MemoryEntry[];
+  /** One transaction: adds the chapter and marks the given entries as folded into it. */
+  foldMemory(args: { chapter: MemoryEntry; entryIds: string[] }): void;
   close(): void;
 }
 // @desk/db exports: openStore(filePath: string): Store
+//   buildMemoryPack(store: Store, args: { audiences: MemoryAudience[]; terms: string[]; includeSpoilers?: boolean;
+//                   recentTurns?: number; relevantLimit?: number; maxChars?: number }): MemoryPack
+//   foldCandidates(store: Store, audience: MemoryAudience, keepRecent?: number, batch?: number): MemoryEntry[]
+//                   the oldest unfolded turn entries of that audience once more than keepRecent + batch exist; else []
+//
+// @desk/engine adds:
+//   chronicleEntries(turn: Turn, before: World, after: Resolution, nextHeadline?: string): { player: MemoryEntry; hidden: MemoryEntry }
+//                   written by code from the order, the digest (player) and the plan, all rolls and events (hidden)
+//   memoryTerms(view: PlayerView, situation: Situation, orderText?: string): string[]
+//                   names of the people, places and units in play, for finding older entries
+//   settingLine(world: World): string     one player-safe paragraph: what the campaign is, who the character is, the date
 
 // @desk/content exports:
 //   openingWorld(): World            the hand-checked position at 15:00 on 27 March 1811
@@ -639,6 +751,12 @@ export interface Store {
  * PUT  /api/settings      Settings    → SettingsPublic
  * PUT  /api/keys          {provider, key} → SettingsPublic
  * POST /api/settings/test ModelRef    → { ok: boolean, detail: string }
+ * POST /api/ask {question, mode:"research"} → { entry: QAEntry }   looks it up in real sources; files a note; never advances time.
+ *                                        If the note is a spoiler the entry carries the safe answer (or a warning) and spoiler:true;
+ *                                        POST /api/notes/:id/open then returns the full note.
+ * GET  /api/notes                     → { notes: MemoryEntry[] }  research notes; spoilers come with text withheld ("" and spoiler:true)
+ * POST /api/notes/:id/open            → { note: MemoryEntry }     the full text of a spoiler note, on the player's say-so
+ * GET  /api/chronicle?q=              → { entries: MemoryEntry[] } the player's own record: chapters, turns and story, searchable
  */
 export const StateResponse = z.object({ view: PlayerView, turn: TurnPublic, publicRolls: PublicRolls.optional(), settings: SettingsPublic, busy: z.boolean() });
 export type StateResponse = z.infer<typeof StateResponse>;
@@ -649,5 +767,7 @@ export const ServerEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("scene_delta"), text: z.string() }),
   z.object({ type: z.literal("state"), state: StateResponse }),
   z.object({ type: z.literal("error"), stage: z.string(), message: z.string(), retryable: z.boolean() }),
+  /** A research note has been filed in the background (asked for by the referee). Player-safe title only. */
+  z.object({ type: z.literal("note"), id: z.string(), title: z.string(), spoiler: z.boolean() }),
 ]);
 export type ServerEvent = z.infer<typeof ServerEvent>;
