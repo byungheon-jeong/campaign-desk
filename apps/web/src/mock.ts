@@ -19,6 +19,124 @@ import type {
 import type { Api } from "./api.ts";
 
 const T0 = "1811-03-27T15:00";
+
+/* ---- sample country: a river valley with brooks, a ridge, and high ground with spurs ---- */
+type XY = [number, number];
+const RIVER: XY[] = [
+  [61, 104], [61.6, 100.5], [60, 97], [58.5, 93], [56.2, 90.5], [57, 87], [55, 84], [53, 81.5], [53.8, 78], [52, 75], [51.4, 71], [53.2, 68], [52.6, 65.5], [53.6, 62],
+  [51.5, 58.5], [49.3, 56], [49.6, 52.5], [47.8, 49], [49.2, 45], [50.6, 41.5], [49.8, 37.5], [47.5, 34], [47.8, 30.5], [45.5, 27], [44.6, 23],
+  [42.6, 19.5], [43, 15], [41, 9], [41.8, 4], [40, -2],
+];
+/** A brook never runs straight: small bends either side of the line it was sketched on, none at its two ends. */
+function wander(run: XY[], seed: number): XY[] {
+  const out: XY[] = [];
+  const steps = (run.length - 1) * 4;
+  for (let k = 0; k <= steps; k++) {
+    const f = k / 4, i = Math.min(run.length - 2, Math.floor(f)), t = f - i;
+    const a = run[i]!, b = run[i + 1]!;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const swing = Math.sin(k * 1.9 + seed) * 0.75 * Math.sin((Math.PI * k) / steps);
+    out.push([a[0] + (b[0] - a[0]) * t - ((b[1] - a[1]) / len) * swing, a[1] + (b[1] - a[1]) * t + ((b[0] - a[0]) / len) * swing]);
+  }
+  return out;
+}
+/** Brooks, each from its spring down to the river. */
+const BROOKS: Record<string, XY[]> = {
+  wood: wander([[78.5, 55.5], [74.5, 59], [68.5, 62.5], [62, 64.5], [56.5, 65.5], [52.6, 65.5]], 1),
+  marsh: wander([[20, 65], [26, 68.5], [32, 68], [38, 71.5], [44, 72.5], [48.5, 75.5], [52, 75]], 2),
+  fields: wander([[76, 11], [70, 14.5], [64, 14], [58, 18.5], [51, 20], [44.6, 23]], 3),
+  mill: wander([[21, 33.5], [27, 31], [33, 33], [39, 30.5], [44, 31.5], [47.8, 30.5]], 4),
+  south: wander([[84, 70], [78, 76], [71.5, 79.5], [65, 80], [59, 83.5], [55, 84]], 5),
+};
+const RIDGE: XY[] = [[73, 27], [75.5, 39], [74.5, 51], [77, 63], [75.5, 75]];
+
+function nearRun(run: XY[], x: number, y: number): { d: number; t: number } {
+  let d = Infinity, t = 0;
+  for (let i = 0; i < run.length - 1; i++) {
+    const a = run[i]!, b = run[i + 1]!;
+    const vx = b[0] - a[0], vy = b[1] - a[1];
+    const k = Math.max(0, Math.min(1, ((x - a[0]) * vx + (y - a[1]) * vy) / (vx * vx + vy * vy || 1)));
+    const dd = Math.hypot(a[0] + vx * k - x, a[1] + vy * k - y);
+    if (dd < d) { d = dd; t = (i + k) / (run.length - 1); }
+  }
+  return { d, t };
+}
+function lattice(ix: number, iy: number): number {
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iy, 668265263);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+}
+function grid(x: number, y: number): number {
+  const ix = Math.floor(x), iy = Math.floor(y);
+  const fx = x - ix, fy = y - iy;
+  const sx = fx * fx * fx * (fx * (fx * 6 - 15) + 10), sy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+  const top = lattice(ix, iy) + (lattice(ix + 1, iy) - lattice(ix, iy)) * sx;
+  const bot = lattice(ix, iy + 1) + (lattice(ix + 1, iy + 1) - lattice(ix, iy + 1)) * sx;
+  return top + (bot - top) * sy;
+}
+/** Smooth noise 0..1. Three turned copies are mixed so no grain of the lattice shows in the shading. */
+function noise(x: number, y: number): number {
+  let sum = 0;
+  for (const [a, o] of [[0.5, 0], [1.7, 31.4], [2.9, 77.7]] as const) {
+    const c = Math.cos(a), s = Math.sin(a);
+    sum += grid(x * c - y * s + o, x * s + y * c + o * 1.3);
+  }
+  return 0.5 + (sum / 3 - 0.5) * 1.6;
+}
+const bump = (x: number, y: number, cx: number, cy: number, rx: number, ry: number) => Math.exp(-(((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2));
+
+/** Height in metres of the sample country at a point of the sheet. The river runs north. */
+function sampleHeight(x: number, y: number): number {
+  const river = nearRun(RIVER, x, y);
+  const bed = 696 + 0.46 * Math.max(0, Math.min(100, y));
+  // The valley: a level floor, then sides that rise quickly and ease off on to the upland.
+  const out = Math.max(0, river.d - 1.4);
+  let up = 118 * (1 - Math.exp(-((out / 9.5) ** 1.35)));
+  up += Math.max(0, x - 56) * 1.15 + Math.max(0, 40 - x) * 0.55;
+  // High ground and hills.
+  up += 175 * bump(x, y, 17, 13, 17, 12) + 60 * bump(x, y, 9, 21, 7, 6) + 55 * bump(x, y, 29, 9, 6, 5);
+  up += 185 * bump(x, y, 91, 87, 11, 11) + 95 * bump(x, y, 83, 79, 6.5, 5.5) + 70 * bump(x, y, 97, 74, 5, 6);
+  up += 52 * bump(x, y, 18, 46, 5.5, 4.5) + 44 * bump(x, y, 27, 41, 5, 4) + 48 * bump(x, y, 33, 56, 5, 5.5) + 46 * bump(x, y, 19, 58, 5.5, 4.5) + 30 * bump(x, y, 12, 84, 9, 8);
+  up += 60 * bump(x, y, 88, 14, 9, 8) + 40 * bump(x, y, 66, 40, 4, 5);
+  const ridge = nearRun(RIDGE, x, y);
+  up += 78 * Math.exp(-((ridge.d / 3.1) ** 2)) * (0.45 + 0.55 * Math.sin(Math.PI * Math.min(1, Math.max(0, ridge.t))));
+  // Spurs and re-entrants: broken ground on the slopes, none on the valley floor.
+  const rough = Math.min(1, up / 70);
+  const fold = 1 - Math.abs(2 * noise(x / 6.5 + 3.1, y / 6.5 + 8.7) - 1);
+  up += rough * (32 * (fold - 0.55) + 10 * (noise(x / 3.1 + 40, y / 3.1 + 17) - 0.5) + 4 * (noise(x / 1.5 + 9, y / 1.5 + 71) - 0.5) + 34 * (noise(x / 15 + 5, y / 15 + 2) - 0.5));
+  up = Math.max(0, up);
+  // Each brook cuts its own little valley, deepest near the river.
+  for (const run of Object.values(BROOKS)) {
+    const b = nearRun(run, x, y);
+    up *= 1 - (0.45 + 0.47 * b.t) * Math.exp(-((b.d / 2.6) ** 2));
+  }
+  return bed + up;
+}
+
+function sampleElevation(): NonNullable<PlayerView["map"]["elevation"]> {
+  const cols = 160, rows = 160;
+  const heights: number[] = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) heights.push(Math.round(sampleHeight((c * 100) / (cols - 1), (r * 100) / (rows - 1)) * 10) / 10);
+  /** The highest point near a place, so a named summit sits on its own top. */
+  const summit = (name: string | undefined, x: number, y: number, reach = 5) => {
+    let best = { x, y, h: -Infinity };
+    for (let dy = -reach; dy <= reach; dy += 0.5) for (let dx = -reach; dx <= reach; dx += 0.5) {
+      const h = sampleHeight(x + dx, y + dy);
+      if (h > best.h) best = { x: x + dx, y: y + dy, h };
+    }
+    return { name, x: best.x, y: best.y, metres: Math.round(best.h) };
+  };
+  return {
+    cols, rows, heights,
+    caveat: "Heights are invented for the demonstration",
+    spots: [
+      summit("Guarda heights", 17, 13), summit("Hills towards Spain", 91, 87), summit("East ridge", 75, 45, 3), summit(undefined, 33, 56, 3),
+      summit(undefined, 18, 46, 3), summit(undefined, 88, 14, 4),
+      { name: "Upper ford", x: 51.4, y: 71, metres: Math.round(sampleHeight(51.4, 71)) },
+      { x: 49.8, y: 37.5, metres: Math.round(sampleHeight(49.8, 37.5)) },
+    ],
+  };
+}
 const T1 = "1811-03-27T17:00";
 
 const view0: PlayerView = {
@@ -82,7 +200,7 @@ const view0: PlayerView = {
   map: {
     title: "The Côa above Sabugal",
     caveat: "Sketch, not to scale",
-    rivers: [{ id: "coa", name: "River Côa", points: [[60, 97], [56, 85], [51, 73], [53, 61], [48, 49], [50, 37], [45, 25], [41, 9]] }],
+    rivers: [{ id: "coa", name: "River Côa", points: RIVER }],
     labels: [{ text: "To Guarda", x: 14, y: 8 }],
     terrain: [
       { id: "t-valley", kind: "valley", name: "Côa valley", points: [[59, 96], [55, 84], [51, 73], [53, 61], [48, 49], [50, 37], [45, 25], [41, 10]], relief: 1, note: "Water meadows a few hundred yards wide. Anything on them is seen from both sides", invented: false },
@@ -93,9 +211,14 @@ const view0: PlayerView = {
       { id: "t-nw", kind: "high_ground", name: "Guarda heights", points: [[3, 5], [17, 1.5], [31, 6], [34, 16], [27, 26], [12, 28.5], [2, 20]], relief: 2, note: "High, bare ground. The road climbs it slowly", invented: false },
       { id: "t-west", kind: "hills", name: "Low hills", points: [[13, 40], [26, 36.5], [37, 42], [39, 55], [31, 64], [17, 62.5], [10, 52]], relief: 1, note: "Rolling ground. It hides an army from the east bank", invented: false },
       { id: "t-marsh", kind: "marsh", name: "Marshy flat", points: [[44.5, 68], [48.6, 66.6], [49.4, 72.5], [48, 78], [43.5, 77.5], [42.5, 72]], relief: 1, note: "Soft ground on the west side of the ford. Slow for horses, no guns", invented: true },
-      { id: "t-brook", kind: "stream", name: "Wood brook", points: [[74.5, 59], [68.5, 62.5], [62, 64.5], [56.5, 65.5], [52.6, 65.5]], relief: 1, note: "Ankle-deep. Its gully runs down to the river out of sight", invented: true },
+      { id: "t-brook", kind: "stream", name: "Wood brook", points: BROOKS.wood!, relief: 1, note: "Ankle-deep. Its gully runs down to the river out of sight", invented: true },
+      { id: "t-brook-marsh", kind: "stream", name: "Marsh brook", points: BROOKS.marsh!, relief: 1, note: "Loses itself in the soft ground by the ford", invented: true },
+      { id: "t-brook-fields", kind: "stream", points: BROOKS.fields!, relief: 1, note: "A ditch a horse can jump", invented: true },
+      { id: "t-brook-mill", kind: "stream", name: "Mill brook", points: BROOKS.mill!, relief: 1, note: "Steep banks near the river", invented: true },
+      { id: "t-brook-south", kind: "stream", points: BROOKS.south!, relief: 1, note: "Runs down from the hills. Dry by summer", invented: true },
       { id: "t-fields", kind: "plain", name: "Open fields", points: [[58, 15], [70, 15], [70, 27], [58, 27]], relief: 1, note: "Ploughland. No cover at all", invented: false },
     ],
+    elevation: sampleElevation(),
   },
   places: [
     { id: "sabugal", name: "Sabugal", x: 52, y: 35, kind: "town", bank: "east", invented: false, knownToPlayer: true },
@@ -108,15 +231,15 @@ const view0: PlayerView = {
     { id: "guarda-road", name: "Guarda road", x: 20, y: 16, kind: "area", bank: "west", invented: false, knownToPlayer: true },
   ],
   routes: [
-    { id: "r-bridge", from: "barn", to: "sabugal", miles: 5, kind: "road", crossing: { foot: true, horse: true, guns: true, note: "The bridge at Sabugal. The French hold it." }, knownToPlayer: true },
-    { id: "r-alf", from: "sabugal", to: "alfaiates", miles: 8, kind: "road", knownToPlayer: true },
-    { id: "r-wood", from: "sabugal", to: "wood", miles: 3, kind: "track", knownToPlayer: true },
-    { id: "r-wf", from: "wood", to: "ford", miles: 2, kind: "track", knownToPlayer: true },
-    { id: "r-ford", from: "ford", to: "barn", miles: 4, kind: "track", crossing: { foot: true, horse: true, guns: false, note: "Waist-deep on firm gravel." }, knownToPlayer: true },
-    { id: "r-east", from: "wood", to: "east-road", miles: 4, kind: "track", knownToPlayer: true },
-    { id: "r-ae", from: "alfaiates", to: "east-road", miles: 6, kind: "road", knownToPlayer: true },
-    { id: "r-south", from: "wood", to: "sanchez-camp", miles: 6, kind: "cross_country", knownToPlayer: true },
-    { id: "r-guarda", from: "guarda-road", to: "barn", miles: 9, kind: "road", knownToPlayer: true },
+    { id: "r-bridge", path: [[33, 48.5], [37, 45], [40.5, 43.5], [44, 40], [47.5, 37.8], [49.6, 36.6]], from: "barn", to: "sabugal", miles: 5, kind: "road", crossing: { foot: true, horse: true, guns: true, note: "The bridge at Sabugal. The French hold it." }, knownToPlayer: true },
+    { id: "r-alf", path: [[56, 33.5], [60, 34.8], [64.5, 32.5], [69, 33.5], [73.5, 31], [78, 32.8], [82, 31]], from: "sabugal", to: "alfaiates", miles: 8, kind: "road", knownToPlayer: true },
+    { id: "r-wood", path: [[53.5, 38.5], [55.8, 42], [56.2, 45.5], [58.5, 48.5], [59.5, 51.5]], from: "sabugal", to: "wood", miles: 3, kind: "track", knownToPlayer: true },
+    { id: "r-wf", path: [[59.5, 57.5], [57.8, 61], [56.5, 64.5], [54.8, 67.5], [53.2, 69.2]], from: "wood", to: "ford", miles: 2, kind: "track", knownToPlayer: true },
+    { id: "r-ford", path: [[49, 71.5], [46, 69], [42.5, 66], [39.5, 61.5], [36, 58], [33, 53.5]], from: "ford", to: "barn", miles: 4, kind: "track", crossing: { foot: true, horse: true, guns: false, note: "Waist-deep on firm gravel." }, knownToPlayer: true },
+    { id: "r-east", path: [[65, 55.5], [69, 57.8], [73, 57], [76.5, 59.5], [80, 62.5], [83.5, 63.5]], from: "wood", to: "east-road", miles: 4, kind: "track", knownToPlayer: true },
+    { id: "r-ae", path: [[87.5, 37], [86, 42], [88, 47], [87, 52.5], [88.5, 58], [87, 62.5]], from: "alfaiates", to: "east-road", miles: 6, kind: "road", knownToPlayer: true },
+    { id: "r-south", path: [[63, 59], [65.5, 64], [66, 69.5], [68.5, 74.5], [69.5, 80]], from: "wood", to: "sanchez-camp", miles: 6, kind: "cross_country", knownToPlayer: true },
+    { id: "r-guarda", path: [[21.5, 21], [24.5, 25.5], [24, 31], [26.5, 36], [26, 41.5], [28, 46]], from: "guarda-road", to: "barn", miles: 9, kind: "road", knownToPlayer: true },
   ],
   markers: [
     { id: "m-brigade", label: "Taylor's brigade", side: "allied", kind: "own", placeId: "wood", x: 61, y: 54, strengthText: "430 rifles, 640 horse, 4 guns", ageHours: 0, source: "own eyes", confidence: "certain", driftRadius: 0 },

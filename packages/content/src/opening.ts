@@ -7,6 +7,7 @@
  */
 import type { z } from "zod";
 import type { World, Situation } from "@desk/contracts";
+import { buildElevation, smoothLine, windingPath, type Pt, type ReliefSetting } from "./relief";
 
 type WorldInput = z.input<typeof World>;
 type SituationInput = z.input<typeof Situation>;
@@ -77,17 +78,89 @@ const routes: WorldInput["routes"] = [
   { id: "r-massena-sabugal", from: "massena-hq", to: "sabugal", miles: 8, kind: "road", knownToPlayer: false },
 ];
 
-const map: WorldInput["map"] = {
+/**
+ * How each route really runs between its two places: turning points on the grid, smoothed into a
+ * winding line. Tracks keep to valley sides, cross ridges at their low points and go round woods.
+ * Drawing only: `miles` is what the rules use. Routes that leave the true-to-scale middle of the
+ * sheet (see NOTES.md, section 11) are drawn shorter than their miles.
+ */
+const turns: Record<string, Pt[]> = {
+  "r-sabugal-wood": [[51.6, 40.3], [53.4, 41.4], [54.2, 43.6], [54.6, 46], [54.2, 48.4], [53.6, 50.4]],
+  "r-sabugal-horseford": [[51.6, 40.3], [53.2, 41.4], [53.4, 43.2], [52.6, 45.2], [51.4, 46.6]],
+  "r-horseford-edge": [[51, 48.7], [51.6, 49.6]],
+  "r-wood-upperford": [[53, 54.2], [52.6, 56.2], [52.4, 58], [51.8, 59.2]],
+  "r-upperford-barn": [[49.4, 59.6], [47, 58.6], [44.4, 57.6], [42, 55.4], [39.4, 52.8], [36, 50.2], [33, 47.6]],
+  "r-horseford-barn": [[48.6, 47.8], [46.4, 48.4], [43.6, 47.4], [41, 46.2], [38, 46.8], [34, 46]],
+  "r-sabugal-barn": [[48.4, 40.2], [46, 41.2], [43.4, 40.6], [40.6, 42.2], [37.6, 43], [34.4, 44.8], [32, 45.2]],
+  "r-wood-ridge": [[54.8, 52.6], [56.6, 52], [58.4, 52.8]],
+  "r-ridge-junot": [[61.2, 54], [62.6, 53.6]],
+  "r-sabugal-junot": [[51.6, 40.4], [53.6, 41.6], [55.8, 42.2], [58, 43.2], [60.4, 44.4], [62.6, 46.6], [64, 49.6], [64.9, 52.2]],
+  "r-junot-tracks": [[65.4, 55.6], [68, 56.6], [71.6, 56.2]],
+  "r-tracks-alfaiates": [[78, 55.4], [81, 53], [84.4, 52.2], [86.6, 50.8]],
+  "r-sabugal-alfaiates": [[51.8, 39.8], [54.6, 39.2], [58, 40.4], [62, 40], [66, 41.6], [70, 41.2], [74, 43], [78, 44.6], [82, 45.2], [85.4, 47.6]],
+  "r-wood-tracks": [[55.4, 54.2], [58, 56.6], [61, 58.8], [64, 60.2], [67.6, 59.6], [71, 58.6], [73.4, 57.2]],
+  "r-wood-southhills": [[54.6, 54], [55.8, 57], [56.4, 60.5], [57.4, 64.6], [58.8, 69]],
+  "r-upperford-southhills": [[52.4, 61.4], [54.4, 63.4], [56.4, 66.6], [58.6, 70]],
+  "r-southhills-tracks": [[63.6, 70.4], [66, 67], [67.4, 63.4], [70, 60.6], [72.6, 58.4]],
+  "r-southhills-coria": [[62.6, 75.6], [65, 79], [68.6, 81], [71.6, 83.6], [75.4, 86.4], [79.6, 89.4]],
+  "r-alfaiates-coria": [[89.6, 54], [88.4, 59], [90, 64], [90.6, 69.6], [92.4, 75], [92.8, 81], [90.6, 86.6]],
+  "r-sabugal-rapoula": [[51.6, 39.9], [53.4, 38.6], [53.8, 36], [53.2, 33.4], [52.2, 31.4]],
+  "r-rapoula-barn": [[49, 29.8], [46, 29.4], [43.4, 31], [41.4, 34], [39.6, 37.6], [37, 40.6], [33.6, 43.6]],
+  "r-rapoula-almeida": [[52.8, 29.4], [54, 26.8], [54.4, 23], [55.4, 19.4], [55, 15], [55.6, 11], [56.6, 7]],
+  "r-alfaiates-rodrigo": [[89.4, 46], [91.6, 41], [91, 35.6], [93, 30], [92.6, 24.6], [94.6, 19.4]],
+  "r-guardaroad-guarda": [[13, 12.4], [13.2, 9.4], [10.2, 10.4], [9.8, 7.2], [7, 8], [7, 5]],
+  "r-barn-westroad": [[27, 46.8], [24, 49], [20.6, 48.6], [17, 50.6], [13.6, 50], [10.6, 51.6]],
+};
+
+// The Guarda road is one road. A place the character does not know of lies on it, so the two hidden
+// routes are cut from the same line and the known road shows nothing of where it is.
+const GUARDA_ROAD_EAST: Pt[] = [[47.6, 38.6], [44.6, 37.8], [42, 35], [38.4, 34.6], [36.4, 31], [33, 29.6]];
+const GUARDA_ROAD_WEST: Pt[] = [[28, 25.4], [25.6, 22.6], [25.4, 19.2], [22, 19.6], [19.4, 17.6], [19, 14.2]];
+
+{
+  const at = (id: string): Pt => {
+    const p = places.find((x) => x.id === id)!;
+    return [p.x, p.y];
+  };
+  for (const r of routes) {
+    const via = turns[r.id];
+    if (via) r.path = windingPath(at(r.from), via, at(r.to));
+  }
+  const halt = at("massena-hq");
+  const whole = smoothLine([at("sabugal"), ...GUARDA_ROAD_EAST, halt, ...GUARDA_ROAD_WEST, at("guarda-road")], 3);
+  const cut = whole.findIndex((p) => p[0] === halt[0] && p[1] === halt[1]);
+  const set = (id: string, path: Pt[]) => {
+    routes.find((r) => r.id === id)!.path = path;
+  };
+  set("r-sabugal-guardaroad", whole.slice(1, -1));
+  set("r-massena-sabugal", whole.slice(1, cut).reverse());
+  set("r-guardaroad-massena", whole.slice(cut + 1, -1).reverse());
+}
+
+/** The Côa, north (downstream) to south (upstream). Sabugal bridge, both fords and Rapoula lie on it. */
+const COA: Pt[] = smoothLine(
+  [
+    [54, 0], [53.2, 3.5], [54.4, 6.5], [53, 9.5], [51.6, 12], [52, 15], [53.4, 17.5], [52.2, 20.5], [50.8, 23], [51.8, 26], [52.2, 28.3],
+    [51, 30], // the ford at Rapoula
+    [50.2, 32.2], [51.3, 34.2], [52.2, 35.8], [52.4, 37.5], [50.8, 38.2],
+    [50, 40], // the bridge at Sabugal: the river loops west round the castle hill
+    [50.8, 41.8], [52.2, 42.5], [51.8, 44], [50.6, 45.2], [50.7, 46.6],
+    [50, 48], // the horse ford
+    [50.2, 49.6], [50.8, 51.2], [50.4, 52.8], [50.5, 54], [50.2, 55.6], [50.9, 57.4], [51.3, 58.8],
+    [51, 60], // the upper ford
+    [51.3, 61.8], [52.6, 63.4], [52.4, 65.6], [53.2, 67.8], [54, 70], [55.8, 71.6], [56.4, 74], [58.4, 75.6], [60.2, 78], [61.4, 80.4],
+    [64, 82], [66.4, 83], [68, 85.6], [70.6, 86.6], [72.4, 89], [76, 90], [78.4, 92], [81, 93.4], [83.5, 96],
+  ],
+  3,
+);
+
+/** A stream's line, source first, ending on the river. */
+const stream = (...pts: Pt[]): Pt[] => smoothLine(pts, 3);
+
+const ground: Omit<WorldInput["map"], "elevation"> = {
   title: "The Côa above Sabugal, 27 March 1811",
   caveat: "Sketch, not to scale",
-  rivers: [
-    {
-      id: "coa",
-      name: "River Côa",
-      // North (downstream) to south (upstream). Sabugal, both fords and Rapoula lie on it.
-      points: [[54, 0], [52, 15], [51, 30], [50, 40], [50, 48], [50.5, 54], [51, 60], [54, 70], [64, 82], [76, 90]],
-    },
-  ],
+  rivers: [{ id: "coa", name: "River Côa", points: COA }],
   labels: [
     { text: "to Guarda", x: 6, y: 9 },
     { text: "to Almeida", x: 60, y: 7 },
@@ -98,27 +171,32 @@ const map: WorldInput["map"] = {
     { text: "east bank", x: 62, y: 44 },
   ],
   // The lie of the land as Charles knows it. Ground only: nothing here says where anyone stands.
-  // Outlines are loose and meant to be smoothed. See NOTES.md, section 10, for what is real and what is made up.
+  // Outlines are loose and meant to be smoothed. See NOTES.md, sections 10 and 11, for what is real and what is made up.
   terrain: [
     {
       id: "t-oak-wood", kind: "wood", name: "The oak wood", invented: true,
-      note: "Dense oak. Hides a brigade from the open ground; guns move only on the rides.",
+      note: "Dense oak on a gentle slope up from the river. Hides a brigade from the open ground; guns move only on the rides.",
       points: [[51.5, 50.6], [52.6, 50.2], [54, 50.4], [55.4, 51.2], [56, 52.6], [55.6, 54.4], [54.4, 55.6], [52.8, 55.8], [51.6, 55], [51.1, 53.4], [51.1, 51.8]],
+    },
+    {
+      id: "t-wood-hollow", kind: "valley", name: "The hollow in the wood", invented: true,
+      note: "A fold in the ground in the middle of the wood. Whatever stands in it cannot be seen from outside the trees.",
+      points: [[54.1, 52.2], [54.3, 53.2], [54.1, 54.2]],
     },
     {
       id: "t-ford-scrub", kind: "wood", name: "Oak scrub above the upper ford", invented: true,
       note: "Thin oak and broom. Covers men on foot most of the way to the upper ford; no cover for a column of horse.",
-      points: [[51.9, 57], [53.5, 56.8], [55, 58], [55.2, 60.4], [53.8, 62.4], [52.2, 62.6], [51.6, 60.6], [51.5, 58.6]],
+      points: [[51.9, 57], [53.5, 56.8], [55, 58], [55.2, 60.4], [53.8, 62.4], [52.4, 62.4], [51.8, 60.6], [51.7, 58.6]],
     },
     {
       id: "t-open-ground", kind: "plain", name: "Open pasture below Sabugal", invented: true,
       note: "Bare pasture between the town and the wood. A horseman is seen a mile off; foot caught here by cavalry have no cover.",
-      points: [[50.9, 41.6], [54.4, 42], [56.6, 45], [55.6, 49.4], [52.8, 49.8], [51, 49.6], [50.6, 45.4]],
+      points: [[53, 43.4], [54.6, 42.6], [56.6, 45], [55.6, 49.4], [52.8, 49.8], [51.2, 49.4], [51.4, 47], [52.4, 45.2]],
     },
     {
       id: "t-brook", kind: "stream", name: "Brook to the horse ford", invented: true,
       note: "A shallow brook off the ridge. No obstacle, but its banks are soft and hold hoofprints.",
-      points: [[58.4, 47.6], [56.4, 46.6], [54.2, 46.6], [52, 47.2], [50, 48]],
+      points: stream([57.6, 49.2], [56.6, 48.2], [55.4, 48.2], [54.2, 47.4], [53, 47.6], [51.8, 47.2], [50.8, 47.7], [50, 48]),
     },
     {
       id: "t-water-meadows", kind: "marsh", name: "Water meadows", invented: true,
@@ -134,6 +212,11 @@ const map: WorldInput["map"] = {
       id: "t-bivouac-valley", kind: "valley", name: "The valley of the hill road", invented: true,
       note: "Sheltered hollow carrying the hill road towards Alfaiates. Good going for wagons; overlooked from the ridge.",
       points: [[61.6, 48.4], [63, 51], [64, 54], [65.6, 56.4], [68.4, 57.6], [72, 57], [75, 56]],
+    },
+    {
+      id: "t-bivouac-stream", kind: "stream", invented: true,
+      note: "The stream of the hill-road valley. It runs out round the north end of the ridge and across the pasture to the river above Sabugal. Knee-deep; wagons cross anywhere.",
+      points: stream([76.5, 55.4], [74, 56.4], [71.4, 57.2], [68.6, 57.6], [66, 56.8], [64.8, 55.2], [64.4, 53], [63.2, 50.6], [62.2, 48.6], [61, 46.8], [59.4, 45.4], [57.4, 44.6], [55.4, 43.6], [53.6, 43.2], [52.2, 42.5]),
     },
     {
       id: "t-west-rise", kind: "ridge", name: "Rise on the west bank", relief: 1, invented: true,
@@ -163,10 +246,159 @@ const map: WorldInput["map"] = {
     {
       id: "t-coa-lower-valley", kind: "valley", name: "The Côa below Sabugal",
       note: "The river runs north in a deepening, steep-sided valley. Crossings are few below the town.",
-      points: [[50.4, 37], [51, 30], [51.5, 22], [52, 15], [53, 7], [54, 0]],
+      points: [[51.6, 37.4], [51.4, 34], [51.2, 30], [51.6, 26], [51.8, 20.5], [52.2, 15], [52.8, 9.5], [53.6, 4], [54, 0]],
+    },
+
+    // ── the rest of the sheet: quiet ground, so that no part of it is blank ──
+    {
+      id: "t-castle-hill", kind: "hills", name: "The castle hill at Sabugal", relief: 3,
+      note: "The town and its castle stand on a knoll in a loop of the river. It looks down on the bridge and a mile of both banks.",
+      points: [[51.3, 39], [52.5, 38.9], [53, 40], [52.5, 41.1], [51.3, 41], [50.9, 40]],
+    },
+    {
+      id: "t-sabugal-plots", kind: "plain", name: "Walled plots at Sabugal", invented: true,
+      note: "Small walled fields, rye strips and lanes east of the town. Slow for formed horse; good cover for skirmishers.",
+      points: [[53.4, 38.4], [55.4, 38.2], [56.4, 40], [55.6, 41.6], [53.6, 41.4], [53.6, 40]],
+    },
+    {
+      id: "t-alfaiates-plots", kind: "plain", name: "Rye strips round Alfaiates", invented: true,
+      note: "Tilled strips and stone walls round the village. Walls break up a charge; carts keep to the lanes.",
+      points: [[85.4, 47.6], [88.6, 46.6], [91.2, 48.6], [91, 52], [88, 53.4], [85.6, 51.6]],
+    },
+    {
+      id: "t-west-upland", kind: "plain", name: "Rolling upland west of the river", invented: true,
+      note: "Open rolling pasture with stone walls and a few farms. Good going for all arms; its folds hide a column from the river.",
+      points: [[14, 26], [26, 23], [36, 27], [39, 36], [37, 47], [36, 58], [31, 68], [20, 70], [11, 60], [9, 44], [10, 32]],
+    },
+    {
+      id: "t-almeida-plateau", kind: "plain", name: "Plateau towards Almeida",
+      note: "Lower, open plateau of rye and rough grazing, cut by the streams. Fast going; nothing to hide a march by day.",
+      points: [[57, 3], [70, 2], [86, 4], [92, 14], [86, 25], [72, 27], [61, 23], [57.4, 13]],
+    },
+    {
+      id: "t-guarda-scrub", kind: "wood", name: "Broom and scrub below Guarda", invented: true,
+      note: "Broom, heather and stunted oak on the slopes. Hides small parties; a column must keep to the road.",
+      points: [[17, 5], [27, 4], [34, 9], [32, 15], [23, 15.4], [17.6, 11]],
+    },
+    {
+      id: "t-border-scrub", kind: "wood", name: "Scrub oak towards Spain", invented: true,
+      note: "Scrub oak and cistus between the tracks and the mountain. Slow off the paths; riders are lost to sight in a hundred yards.",
+      points: [[78, 58.4], [87, 57], [95, 60], [94.4, 65.4], [85, 66], [78.4, 63.4]],
+    },
+    {
+      id: "t-rocky-knolls", kind: "hills", name: "Rocky knolls", relief: 1, invented: true,
+      note: "Granite knolls and boulders on the plateau. Wheels go round them; a look-out on top sees the Almeida road.",
+      points: [[72, 14], [77, 13], [80, 17], [77.4, 21], [72.4, 19.6], [70.8, 16.8]],
+    },
+    {
+      id: "t-broken-hills", kind: "hills", name: "Broken hills to the south-west", relief: 1, invented: true,
+      note: "Low granite hills with bare outcrops and narrow lanes. Slow for wagons; easy to hold against cavalry.",
+      points: [[6, 78], [16, 73], [28, 75], [33, 82], [30, 91], [18, 95], [7, 90]],
+    },
+    {
+      id: "t-south-west-scrub", kind: "wood", name: "Chestnut and scrub", invented: true,
+      note: "Chestnut coppice and scrub on the slopes above the river. Good cover for foot; poor for horse.",
+      points: [[37, 84], [46, 81], [53, 85], [52, 93], [43, 96], [36, 91]],
+    },
+
+    // ── streams, each listed source first and ending on the Côa. None was named in play; all lines are invented. ──
+    {
+      id: "t-stream-west", kind: "stream", invented: true,
+      note: "A stream in a shallow valley behind the rise, running north to the river below Sabugal. Fordable anywhere; soft in places.",
+      points: stream([37.4, 61], [38.6, 57], [38.2, 53], [39.4, 49], [39.2, 45], [40.2, 41.4], [40.6, 37.6], [42.2, 33.6], [44.6, 30.8], [47.6, 30.6], [50.2, 32.2]),
+    },
+    {
+      id: "t-stream-hills", kind: "stream", invented: true,
+      note: "A hill stream in a narrow glen. Easy for men and horses; the track fords it on rock.",
+      points: stream([63, 68.4], [61, 66.6], [59, 66.8], [57.2, 65.4], [55.4, 65.2], [54, 64.2], [52.6, 63.4]),
+    },
+    {
+      id: "t-stream-malcata", kind: "stream", invented: true,
+      note: "A mountain stream off the Serra, fast after rain. Its glen is the easiest way up into the mountain.",
+      points: stream([81, 71.5], [78.6, 73], [76.6, 75.6], [74.6, 77.4], [72.6, 79.8], [70, 81], [68.4, 82.6], [66.4, 83]),
+    },
+    {
+      id: "t-stream-south-west", kind: "stream", invented: true,
+      note: "A stream from the broken hills. Steep banks near the river; easy higher up.",
+      points: stream([35, 81], [38, 78.6], [40.6, 76.4], [44, 75], [46.6, 72], [49.6, 70.6], [53.2, 67.8]),
+    },
+    {
+      id: "t-stream-guarda", kind: "stream", invented: true,
+      note: "A stream off the Guarda heights, running east in a widening valley. The road keeps near it.",
+      points: stream([13, 15.6], [16.6, 16.6], [20, 16], [23.6, 17.8], [27.4, 17.6], [31, 19.2], [35, 18.6], [39, 20], [43, 20.6], [46.6, 22.4], [50.8, 23]),
+    },
+    {
+      id: "t-stream-north-west", kind: "stream", invented: true,
+      note: "A small stream across the northern upland. No obstacle except where it drops to the river.",
+      points: stream([29, 5], [33, 6.6], [36.6, 6.2], [40, 8.2], [43.6, 8.6], [47, 10.6], [51.6, 12]),
+    },
+    {
+      id: "t-stream-alfaiates", kind: "stream", invented: true,
+      note: "A stream draining the upland north-west to the river below Rapoula. Shallow; its valley hides a rider from the road.",
+      points: stream([82, 39], [78, 36.6], [74, 36.2], [70, 33.4], [66, 32.6], [62.4, 30], [58.6, 28.6], [55.4, 27], [51.8, 26]),
+    },
+    {
+      id: "t-stream-north-east", kind: "stream", invented: true,
+      note: "A plateau stream running west to the river. Easy to cross except in its last mile.",
+      points: stream([80, 12], [76, 10], [72, 10.6], [68, 8.6], [64, 9], [60, 7.6], [57, 8], [54.4, 6.5]),
     },
   ],
 };
+
+/**
+ * What the height grid is built from, besides the features above. The four heights marked "real" are
+ * the only ones taken from the real country; see NOTES.md, section 11.
+ */
+const RELIEF: ReliefSetting = {
+  cols: 101, // one height for every whole unit of the grid, so the places at whole numbers fall on it
+  rows: 101,
+  seed: 1811,
+  surface: [
+    { x: 2, y: 2, metres: 915 }, // towards Guarda (real: the town stands at about 1,050 m)
+    { x: 30, y: 6, metres: 800 },
+    { x: 56, y: 3, metres: 752 }, // the plateau towards Almeida (real: 700 to 800 m)
+    { x: 80, y: 6, metres: 765 },
+    { x: 97, y: 15, metres: 790 },
+    { x: 25, y: 25, metres: 810 },
+    { x: 50, y: 25, metres: 772 },
+    { x: 75, y: 28, metres: 800 },
+    { x: 8, y: 50, metres: 815 },
+    { x: 30, y: 46, metres: 800 },
+    { x: 50, y: 42, metres: 776 }, // round Sabugal (real: about 750 m at the town)
+    { x: 70, y: 45, metres: 812 },
+    { x: 90, y: 48, metres: 828 },
+    { x: 97, y: 62, metres: 850 },
+    { x: 60, y: 62, metres: 806 },
+    { x: 62, y: 72, metres: 828 },
+    { x: 88, y: 82, metres: 952 }, // the Serra da Malcata (real: 1,000 to 1,070 m on top)
+    { x: 70, y: 95, metres: 880 },
+    { x: 45, y: 80, metres: 820 },
+    { x: 20, y: 85, metres: 835 },
+    { x: 5, y: 96, metres: 840 },
+  ],
+  waterLevels: {
+    coa: [
+      { x: 54, y: 0, metres: 664 },
+      { x: 51, y: 30, metres: 704 },
+      { x: 50, y: 40, metres: 722 },
+      { x: 50, y: 48, metres: 731 },
+      { x: 51, y: 60, metres: 745 },
+      { x: 54, y: 70, metres: 762 },
+      { x: 64, y: 82, metres: 806 },
+      { x: 76, y: 90, metres: 862 },
+      { x: 83.5, y: 96, metres: 940 },
+    ],
+  },
+  mark: [
+    { name: "River at Rapoula", x: 51, y: 30 },
+    { name: "River at Sabugal bridge", x: 50, y: 40 },
+    { name: "River at the horse ford", x: 50, y: 48 },
+    { name: "River at the upper ford", x: 51, y: 60 },
+  ],
+  caveat: "Ground drawn for the sketch from the campaign's descriptions; only the main heights are real.",
+};
+
+const map: WorldInput["map"] = { ...ground, elevation: buildElevation(ground, RELIEF) };
 
 /* ───────────── units ───────────── */
 

@@ -63,6 +63,13 @@ export interface Layout {
   bankLabels: GroundLabel[];
   north: Pt;
   here?: Pt;
+  /** Offset of the sheet in view units: view = map * scale + (ox, oy). */
+  ox: number;
+  oy: number;
+  /** True when the map carries an elevation grid: relief is drawn from it, not from the terrain outlines. */
+  surveyed: boolean;
+  /** Everything already written or standing on the sheet, for anything added later to keep off. */
+  busy: Box[];
 }
 
 export const CLOSE_RADIUS = 20;
@@ -100,18 +107,37 @@ function intersect(a: Pt, b: Pt, c: Pt, d: Pt): Pt | null {
   return [a[0] + t * r[0], a[1] + t * r[1]];
 }
 
-/** Where a crossing route meets the river: the true intersection, else a ford or bridge end, else the middle. */
-export function crossingPoint(from: Place, to: Place, rivers: PlayerView["map"]["rivers"]): Pt {
-  const a: Pt = [from.x, from.y];
-  const b: Pt = [to.x, to.y];
-  for (const end of [from, to]) if (end.kind === "ford" || end.kind === "bridge") return [end.x, end.y];
+/** The line a route takes on the sheet: straight, or winding through its waypoints. */
+export function routeRun(from: Place, to: Place, path?: Pt[]): Pt[] {
+  const ends: Pt[] = [[from.x, from.y], ...(path ?? []), [to.x, to.y]];
+  return ends.length > 2 ? spline(ends, false, 8) : ends;
+}
+
+/**
+ * Where a crossing route meets the river, and which way the route runs there (degrees):
+ * a ford or bridge end, else the true intersection, else the middle.
+ */
+export function crossingAt(from: Place, to: Place, rivers: PlayerView["map"]["rivers"], path?: Pt[]): { p: Pt; angle: number } {
+  const run = routeRun(from, to, path);
+  const deg = (a: Pt, b: Pt) => (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI;
+  if (from.kind === "ford" || from.kind === "bridge") return { p: [from.x, from.y], angle: deg(run[0]!, run[1]!) };
+  if (to.kind === "ford" || to.kind === "bridge") return { p: [to.x, to.y], angle: deg(run[run.length - 2]!, run[run.length - 1]!) };
   for (const river of rivers) {
-    for (let i = 0; i < river.points.length - 1; i++) {
-      const hit = intersect(a, b, river.points[i]!, river.points[i + 1]!);
-      if (hit) return hit;
+    // With waypoints the route is drawn curved, so it is met against the river as drawn.
+    const water = path?.length ? spline(river.points as Pt[], false, 8) : (river.points as Pt[]);
+    for (let k = 0; k < run.length - 1; k++) {
+      for (let i = 0; i < water.length - 1; i++) {
+        const hit = intersect(run[k]!, run[k + 1]!, water[i]!, water[i + 1]!);
+        if (hit) return { p: hit, angle: deg(run[k]!, run[k + 1]!) };
+      }
     }
   }
-  return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const a = run[0]!, b = run[run.length - 1]!;
+  return { p: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], angle: deg(a, b) };
+}
+
+export function crossingPoint(from: Place, to: Place, rivers: PlayerView["map"]["rivers"], path?: Pt[]): Pt {
+  return crossingAt(from, to, rivers, path).p;
 }
 
 /** Break a long label at the space nearest its middle. */
@@ -270,7 +296,7 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
   for (const r of view.routes) {
     const a = placeById.get(r.from), b = placeById.get(r.to);
     if (!r.crossing || !a || !b) continue;
-    const [sx, sy] = crossingPoint(a, b, view.map.rivers);
+    const [sx, sy] = crossingPoint(a, b, view.map.rivers, r.path as Pt[] | undefined);
     const pt = project(sx, sy);
     const end = [a, b].find((e) => e.x === sx && e.y === sy);
     if (inFrame(pt)) solid.push({ key: end ? `place:${end.id}` : `x:${r.id}`, box: around(pt[0], pt[1], 2.1, 1.4) });
@@ -467,7 +493,9 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
   }
 
   // 7. The ground: names on the features themselves, and the two banks. Lowest claim on space.
-  const terrain = buildTerrain(seatValleys(view.map.terrain ?? [], view.map.rivers), project, scale);
+  const e = view.map.elevation;
+  const surveyed = !!e && e.cols >= 2 && e.rows >= 2 && e.heights.length >= e.cols * e.rows;
+  const terrain = buildTerrain(seatValleys(view.map.terrain ?? [], view.map.rivers), project, scale, surveyed);
   function ground(x: number, y: number, angle: number, text: string, size: number, spacing: number): GroundLabel | null {
     const w = textWidth(text, size) + spacing * text.length, h = size * 1.15;
     const a = (angle * Math.PI) / 180;
@@ -508,7 +536,9 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
       for (const [x, y] of spots) if ((found = ground(x, y, 0, name, size, spacing))) break;
     } else {
       const inBand = s.f.kind === "valley" && s.band >= 9;
-      const off = inBand ? s.band / 2 - size * 0.85 : s.reach + size * 0.8 + (s.f.kind === "valley" ? 1.4 : 0);
+      // On a surveyed sheet the name is set along the feature itself: on the crest, or just beside the water.
+      const off = surveyed && s.f.kind === "ridge" ? 0 : surveyed && s.f.kind === "valley" ? 2.6
+        : inBand ? s.band / 2 - size * 0.85 : s.reach + size * 0.8 + (s.f.kind === "valley" ? 1.4 : 0);
       const mid = along(s.dense, Math.floor(s.dense.length / 2));
       fallback = [s.centre[0] - mid.dir[1] * off, s.centre[1] + mid.dir[0] * off];
       fallbackAngle = mid.angle;
@@ -548,5 +578,6 @@ export function buildLayout(view: PlayerView, wanted: "close" | "whole"): Layout
     }
   }
 
-  return { mode, W, H, scale, project, inFrame, items, places, off, drifts, riverLabels, notes, terrain, terrainLabels, bankLabels, north, here: hereView?.pt };
+  const busy = [...taken, ...solid.map((sd) => sd.box)];
+  return { mode, W, H, scale, project, inFrame, items, places, off, drifts, riverLabels, notes, terrain, terrainLabels, bankLabels, north, here: hereView?.pt, ox, oy, surveyed, busy };
 }

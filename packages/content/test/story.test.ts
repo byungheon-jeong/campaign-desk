@@ -195,14 +195,15 @@ describe("terrain of the opening map", () => {
   const coa = world.map.rivers.find((r) => r.id === "coa")!.points as Pt[];
   const AREAS = ["high_ground", "hills", "wood", "marsh", "plain"];
 
-  it("parses, with 10 to 16 features, unique ids and a note on each", () => {
+  it("parses, with 28 to 40 features, unique ids and a note on each", () => {
     expect(MapSketch.safeParse(world.map).success).toBe(true);
-    expect(terrain.length).toBeGreaterThanOrEqual(10);
-    expect(terrain.length).toBeLessThanOrEqual(16);
+    expect(terrain.length).toBeGreaterThanOrEqual(28);
+    expect(terrain.length).toBeLessThanOrEqual(40);
     expect(new Set(terrain.map((t) => t.id)).size).toBe(terrain.length);
     for (const t of terrain) {
       expect(t.note && t.note.length > 10, `${t.id} note`).toBe(true);
-      expect(t.name, `${t.id} name`).toBeTruthy();
+      // Streams that neither play nor the real country names stay unnamed.
+      if (t.kind !== "stream") expect(t.name, `${t.id} name`).toBeTruthy();
     }
   });
 
@@ -273,11 +274,11 @@ describe("terrain of the opening map", () => {
 
   it("marks what was made up for the sketch, and only the well-known geography as real", () => {
     const real = terrain.filter((t) => !t.invented).map((t) => t.id).sort();
-    expect(real).toEqual(["t-coa-lower-valley", "t-guarda-heights", "t-malcata"]);
+    expect(real).toEqual(["t-almeida-plateau", "t-castle-hill", "t-coa-lower-valley", "t-guarda-heights", "t-malcata"]);
   });
 
   it("says nothing in a terrain note about where anyone stands", () => {
-    const text = terrain.map((t) => `${t.name} ${t.note}`).join("\n").toLowerCase();
+    const text = terrain.map((t) => `${t.name ?? ""} ${t.note}`).join("\n").toLowerCase();
     for (const w of ["reynier", "wellington", "taylor", "sánchez", "patrol", "dragoons", "today", "9,500", "7,000"]) expect(text, w).not.toContain(w);
     for (const f of world.facts) for (const m of f.leakMarkers) expect(text.includes(m.toLowerCase()), m).toBe(false);
   });

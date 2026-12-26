@@ -175,7 +175,10 @@ function capsule(a: Pt, b: Pt, r: number): Pt[] {
   ];
 }
 
-export function buildTerrain(terrain: TerrainFeature[] | undefined, project: (x: number, y: number) => Pt, scale: number): TerrainShape[] {
+/** Kinds the relief itself shows on a surveyed sheet: there they keep only a name and a place to click. */
+export const SHOWN_BY_RELIEF: TerrainKind[] = ["high_ground", "hills", "ridge", "valley"];
+
+export function buildTerrain(terrain: TerrainFeature[] | undefined, project: (x: number, y: number) => Pt, scale: number, surveyed = false): TerrainShape[] {
   const shapes: TerrainShape[] = [];
   for (const f of terrain ?? []) {
     if (!f.points || f.points.length < 2) continue;
@@ -262,6 +265,12 @@ export function buildTerrain(terrain: TerrainFeature[] | undefined, project: (x:
         break;
       case "plain":
         break;
+    }
+    if (surveyed && SHOWN_BY_RELIEF.includes(f.kind)) {
+      marks = "";
+      marks2 = "";
+      if (f.kind === "valley") band = 5;
+      if (f.kind === "ridge") reach = 0;
     }
     shapes.push({ f, area, dense, path: polyPath(dense, area), marks, marks2, band, reach, centre, box });
   }

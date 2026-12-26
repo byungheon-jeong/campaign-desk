@@ -212,7 +212,8 @@ STORY: player=56 hidden=6 outside=15 total=77
 
 ## 10. Terrain on the opening map
 
-Thirteen features under `map.terrain`, on the same grid as the places. Notes speak of ground only,
+Thirty-three features under `map.terrain`, on the same grid as the places: the first thirteen below, and
+the ground, streams and hollow added with the relief (section 11). Notes speak of ground only,
 never of who stands on it, so they do not go out of date.
 
 | Feature | Kind | From |
@@ -220,7 +221,7 @@ never of who stands on it, so they do not go out of date.
 | The oak wood | wood | Play: "TAYLOR, in the oak woods". Outline invented; holds `oak-wood`, and `wood-edge` sits on its northern rim |
 | Oak scrub above the upper ford | wood | Invented, from "oak woods" in the plural; covers the way to the upper ford |
 | Open pasture below Sabugal | plain | Invented, from the patrol halting "in the open" 400 yards off |
-| Brook to the horse ford | stream | Invented |
+| Brook to the horse ford | stream | Invented. Rises on the west face of the ridge and runs along the foot of the pasture to the ford |
 | Water meadows | marsh | Invented, west bank, from the river being up |
 | The ridge above Junot | ridge | Play: "a wet ridge"; the northern spur is the choice in section 2. Line invented; passes through `ridge` |
 | The valley of the hill road | valley | Invented; passes through `junot-camp` and ends at `tracks` |
@@ -229,7 +230,77 @@ never of who stands on it, so they do not go out of date.
 | Upland towards Alfaiates | plain | Invented in outline and character. The real country there is high and open, but I did not check it |
 | Serra da Malcata | high ground | Real: lies south-east of Sabugal on the Spanish border and runs into the Sierra de Gata; the Côa rises in it. Outline is a sketch |
 | The heights of Guarda | high ground | Real: Guarda stands on high ground north-west. Outline is a sketch |
-| The Côa below Sabugal | valley | Real: the river flows north in a deepening valley towards Almeida. Line follows the river |
+| The Côa below Sabugal | valley | Real: the river flows north in a deepening valley towards Almeida. Line follows the middle of the river's bends |
 
 The Serra da Estrela, west of Guarda, is left off: on this compressed sketch I could not place it
 without guessing where Wellington's road crosses it.
+
+## 11. Relief, water and roads on the opening map
+
+`src/relief.ts` builds `map.elevation` from the map's own rivers and terrain, so the height grid cannot
+disagree with what is drawn on it. It is pure: the same inputs give the same grid, with no clock and no
+random numbers at run time (the fine texture is seeded noise, seed 1811). It is built once, when
+`opening.ts` is loaded.
+
+**The grid.** 101 by 101 heights in metres, row by row from the north-west corner. Column and row `n` are
+at x or y = `n`, so every whole-number point of the sketch is a grid point and the fords fall exactly on
+it. y = 0 is north. One unit is about a quarter of a mile (400 m). `heightAt(elevation, x, y)` reads a
+height anywhere on the sheet. The brief suggested about 81 by 81; 101 was chosen because at 81 the
+castle hill and the river loop round it could not both be shown.
+
+**How the ground is made, in order.**
+1. An upland surface blended between the heights in `RELIEF.surface` (opening.ts), rolled by noise at
+   three scales (about 4, 2 and 0.8 miles).
+2. Terrain raised on it by `relief`: high ground about 70, 115 or 165 m; hills 32, 62 or 105 m, in lumps;
+   ridges 36, 50 or 110 m as a long crest with saddles and short spurs. A `valley` line sinks a broad
+   trough; a valley line under a mile long is a hollow.
+3. The Côa cut in at the water levels in `RELIEF.waterLevels`, with a flat floor half a mile wide and
+   sides that widen downstream. Ground beside the river is never below it.
+4. Streams cut in, longest first. Each bed follows the ground down, never rises, never falls faster than
+   about one in thirty, and meets the river at the river's level.
+5. Spot heights are read back from the finished grid.
+
+**Which heights are real.** Only four, all approximate and all from general knowledge of the country
+rather than a survey: Guarda at about 1,050 m (the sketch gives 1,053 on the heights, 974 at the town's
+marker); the Serra da Malcata at 1,000 to 1,070 m on top (1,026); Sabugal at roughly 750 m (bridge 722,
+castle hill 763); the plateau towards Almeida at 700 to 800 m. That the Côa rises in the south-east and
+flows north in a deepening valley is real. **Everything else is drawn for the sketch**: every water
+level, the height of the ridge above Junot (884) over the bivouac (799) and the wood (784), the rise on
+the west bank, the hills to the south, all the fine texture. The map says so in `elevation.caveat`.
+
+**The river.** The Côa is now a winding line of 151 points, still listed north (downstream) to south. It
+passes exactly through Rapoula, the bridge at Sabugal and both fords. At Sabugal it loops west round the
+castle hill, which is true of the real town; the size of the loop is drawn. The `sabugal` place stays
+at the bridge, on the river; the town climbs the knoll east of it. The line now runs on past its old end
+into the Serra, where the river rises.
+
+**Streams.** Ten, each `kind: "stream"`, listed source first and ending on the Côa (the opposite order
+to the river: the old brook was already written that way). Only the brook to the horse ford has a name,
+and that from play. I was not confident of any real stream name here, so the other nine are unnamed and
+marked invented; their lines are made up. One of them is the stream of the hill-road valley: it runs
+past the bivouac ground, round the north end of the ridge and across the pasture to the river just above
+Sabugal. A corps camped there needs water; the track from Sabugal to the wood now fords it. None is an
+obstacle to anything.
+
+**New ground.** To leave no part of the sheet blank: walled plots at Sabugal, rye strips round Alfaiates,
+rolling upland west of the river, scrub below Guarda, scrub oak towards Spain, chestnut and scrub in the
+south-west, rocky knolls on the northern plateau, broken hills in the south-west, and the hollow in the
+oak wood (from play: the guns stand "in a hollow in the middle of the wood"). All invented in outline and
+character except two: the castle hill at Sabugal, and the plateau towards Almeida (real in character,
+sketched in outline). The outline of the open pasture was pulled back a little to clear the river's loop.
+
+**Roads.** Every route but one has a `path`: turning points written by hand in `turns` (opening.ts) and
+smoothed. They keep to valley sides, cross the west rise and the ridge at low points, go round the summits,
+and touch the river only at a ford or the bridge (tested). `miles` is unchanged and is still what the
+rules use.
+- `r-edge-wood` has no path: its two places are 1.8 units apart for 400 yards, so no line can fit.
+- Five routes run off the true-to-scale middle of the sheet, where 25 to 35 miles are squeezed into 25
+  to 45 units: `r-southhills-coria`, `r-alfaiates-coria`, `r-rapoula-almeida`, `r-alfaiates-rodrigo`,
+  `r-barn-westroad`. Their paths wind but are far shorter than their miles. The test holds every other
+  path to between 0.8 and 1.6 times `miles / 0.25`, and these five to winding without wandering.
+- The Guarda road is one line. The two routes the character does not know of (through the hidden halt)
+  are cut from that same line, so the known road's shape shows nothing of where the halt is.
+
+**Tests.** `test/relief.test.ts`. Tolerances, because the grid is read between points 400 m apart: the
+river may not rise downstream by more than 0.5 m; a stream by more than 1.5 m; ground in the neck of a
+river loop or at a stream's mouth may lie up to 3 m below the reach beside it.

@@ -16,6 +16,14 @@
   --relief: #8f7350;
   --wood: #5f7d52;
   --marsh: #5b8a8f;
+  --river-bank: #4a7396;
+  --river-water: #a9c6dc;
+  --road: #4f473b;
+  --road-bed: #fbf7ea;
+  --contour: #7d5f3c;
+  --halo: #f8f4e8;
+  --relief-name: #6b5132;
+  --wood-name: #46633a;
   --valley: #eef1e1;
   --valley-edge: #cfd3b9;
   --research-bg: #f1ebf3;
@@ -52,6 +60,14 @@
     --relief: #a48c6b;
     --wood: #7c9a6e;
     --marsh: #6f9da2;
+    --river-bank: #86b4d8;
+    --river-water: #35576f;
+    --road: #cfc6b3;
+    --road-bed: #2a2622;
+    --contour: #b89a72;
+    --halo: #211e1a;
+    --relief-name: #cdb38c;
+    --wood-name: #9fbd90;
     --valley: #2a3126;
     --valley-edge: #434c39;
     --research-bg: #2c2433;
@@ -136,10 +152,37 @@ tr:last-child td { border-bottom: 0; }
 .map text { font-family: var(--sans); font-size: 2.3px; fill: var(--ink); }
 .north line, .north path { stroke: var(--ink-3); stroke-width: 0.35; fill: none; }
 .north text { fill: var(--ink-3); font-size: 2.4px; }
-.river path { fill: none; stroke: var(--river); stroke-width: 1.5; stroke-linecap: round; opacity: 0.8; }
-.route { stroke: var(--ink-3); stroke-width: 0.35; }
-.route-track { stroke-dasharray: 1.6 0.9; }
-.route-cross_country { stroke-dasharray: 0.4 1.1; stroke-linecap: round; }
+.river path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.river .river-bank { stroke: var(--river-bank); stroke-width: 1.75; }
+.river .river-water { stroke: var(--river-water); stroke-width: 1.2; }
+/* roads as old sheets draw them: two fine lines with a pale bed; tracks one broken line; open country dotted */
+.route path { fill: none; stroke-linecap: butt; stroke-linejoin: round; }
+.route-line { stroke: var(--road); stroke-width: 0.35; }
+.route-road .route-line { stroke-width: 0.92; }
+.route-road .route-bed { stroke: var(--road-bed); stroke-width: 0.5; }
+.route-track .route-line { stroke-width: 0.36; stroke-dasharray: 1.5 0.7; }
+.route-cross_country .route-line { stroke-width: 0.32; stroke-dasharray: 0.01 0.95; stroke-linecap: round; opacity: 0.75; }
+.route-plain .route-line { stroke: var(--ink-3); stroke-width: 0.35; }
+.route-plain.route-track .route-line { stroke-dasharray: 1.6 0.9; }
+.route-plain.route-cross_country .route-line { stroke-dasharray: 0.4 1.1; opacity: 1; }
+/* relief: shading, contours, heights */
+.relief { pointer-events: none; }
+.contour { fill: none; stroke: var(--contour); stroke-width: 0.13; stroke-opacity: 0.5; stroke-linejoin: round; }
+.contour-index { stroke-width: 0.24; stroke-opacity: 0.72; }
+.relief-figures { pointer-events: none; }
+.map text.contour-label { font-size: 1.55px; fill: var(--contour); paint-order: stroke; stroke: var(--halo); stroke-width: 0.75; stroke-linejoin: round; }
+.spot path, .spot circle { fill: var(--ink-2); stroke: none; }
+.map .spot text { font-size: 1.75px; fill: var(--ink-2); font-variant-numeric: tabular-nums; paint-order: stroke; stroke: var(--halo); stroke-width: 0.7; stroke-linejoin: round; }
+.map .spot .spot-name { font-family: var(--serif); font-style: italic; }
+.ground-pin { fill: none; stroke: var(--ink); stroke-width: 0.3; stroke-linecap: round; pointer-events: none; }
+.has-relief { cursor: crosshair; }
+.relief-legend svg { width: 26px; height: 15px; }
+.relief-legend .contour { stroke-width: 0.5; stroke-opacity: 0.7; }
+.relief-legend .contour-index { stroke-width: 0.95; stroke-opacity: 0.9; }
+.k-shade { fill: var(--contour); fill-opacity: 0.55; }
+.k-lit { fill: var(--contour); fill-opacity: 0.12; }
+.k-ray { fill: none; stroke: var(--ink-2); stroke-width: 0.5; stroke-linecap: round; }
+.relief-legend .spot svg, .relief-legend svg.spot { width: 14px; height: 11px; }
 .map text.map-label { fill: var(--ink-3); font-style: italic; font-size: 2.3px; }
 .place { cursor: pointer; }
 .place .dot { fill: var(--card); stroke: var(--ink); stroke-width: 0.45; }
@@ -149,7 +192,10 @@ tr:last-child td { border-bottom: 0; }
 .place.on text { fill: var(--ink); font-weight: 700; }
 .crossing { cursor: pointer; }
 .crossing .hit { fill: transparent; }
-.crossing path { stroke: var(--ink); stroke-width: 0.6; stroke-linecap: round; }
+.crossing path { fill: none; stroke: var(--ink); stroke-width: 0.45; stroke-linecap: round; stroke-linejoin: round; }
+.crossing .x-bed { stroke: var(--road-bed); stroke-width: 1.1; stroke-linecap: butt; }
+.crossing .x-ford { stroke-dasharray: 0.5 0.55; stroke-linecap: butt; stroke-width: 0.4; }
+.crossing.is-ford .x-bed { stroke: var(--river-water); stroke-opacity: 0.6; }
 .crossing.on .hit { fill: var(--warn-bg); stroke: var(--warn-line); stroke-width: 0.3; }
 .marker { cursor: pointer; }
 .marker:focus { outline: none; }
@@ -194,6 +240,8 @@ tr:last-child td { border-bottom: 0; }
 .t-casing { fill: none; stroke: var(--valley-edge); stroke-linecap: round; stroke-linejoin: round; }
 .t-floor { fill: none; stroke: var(--valley); stroke-linecap: round; stroke-linejoin: round; }
 .t-valley .t-marks2 { stroke: var(--relief); stroke-opacity: 0.38; stroke-width: 0.18; }
+.terrain path.t-stream-fill { fill: var(--river-bank); stroke: var(--river-bank); stroke-width: 0.08; }
+.terrain.on path.t-stream-fill { stroke-width: 0.35; }
 .t-stream { fill: none; stroke: var(--river); stroke-width: 0.45; stroke-opacity: 0.85; stroke-linecap: round; }
 .terrain .t-hitline { stroke: transparent; stroke-width: 2.4; }
 .terrain.on .t-fill { fill-opacity: 0.22; }
@@ -210,6 +258,24 @@ tr:last-child td { border-bottom: 0; }
 .map text.t-name-plain { fill: var(--ink-3); }
 .map text.t-name.on { font-weight: 700; }
 .map text.bank-name { fill: var(--ink-3); font-size: 1.75px; paint-order: stroke; stroke: var(--card); stroke-width: 0.5; stroke-linejoin: round; }
+/* over relief: textures sit quietly on the shading, and every name carries a paper halo */
+.has-relief .t-wood .t-fill { fill-opacity: 0.2; stroke-opacity: 0.45; }
+.has-relief .t-wood .t-marks { stroke-opacity: 0.85; stroke-width: 0.22; }
+.has-relief .t-marsh .t-fill { fill-opacity: 0.16; }
+.has-relief .t-marsh .t-marks { stroke-opacity: 0.9; }
+.has-relief text.t-name, .has-relief text.bank-name, .has-relief .place text, .has-relief .mk-label, .has-relief .off-name, .has-relief .river-name, .has-relief text.map-label { stroke: var(--halo); }
+.has-relief text.t-name { fill: var(--relief-name); stroke-width: 1; }
+.has-relief text.t-name-wood { fill: var(--wood-name); }
+.has-relief text.t-name-marsh, .has-relief text.t-name-stream { fill: var(--river-bank); }
+.has-relief text.bank-name { fill: var(--ink-2); stroke-width: 0.8; }
+.has-relief .place text { fill: var(--ink); stroke-width: 0.9; }
+.has-relief .mk-label { stroke-width: 1; }
+.has-relief text.map-label { fill: var(--ink-2); paint-order: stroke; stroke-width: 0.8; stroke-linejoin: round; }
+.has-relief .north line, .has-relief .north path { stroke: var(--ink-2); }
+.has-relief .north text { fill: var(--ink-2); paint-order: stroke; stroke: var(--halo); stroke-width: 0.7; }
+.has-relief .leader { stroke: var(--ink-2); }
+.has-relief .here-halo { fill-opacity: 0.32; }
+.has-relief .frame { stroke: var(--line-2); }
 .ground-legend { margin-top: 0.25rem; }
 .ground-legend svg { width: 22px; height: 13px; }
 .ground-legend .t-marks, .ground-legend .t-crest { stroke-width: 0.55; stroke-opacity: 0.9; }
