@@ -210,6 +210,44 @@ const atLon = (x: number) => (a: Pt, b: Pt): Pt => [x, a[1] + ((b[1] - a[1]) * (
 const atLat = (y: number) => (a: Pt, b: Pt): Pt => [a[0] + ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]), y];
 const middle = (ring: Pt[]): Pt => [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
 
+const CLIO = "https://raw.githubusercontent.com/Seshat-Global-History-Databank/cliopatria/main/cliopatria.geojson.zip";
+
+/** The polities of 1811 that touch the Europe sheet, from the Cliopatria dataset (CC BY 4.0). Kept in the cache once cut out. */
+function cliopatria1811(): any {
+  const file = join(CACHE, "cliopatria-1811-europe.json");
+  if (!existsSync(file)) {
+    const zip = join(CACHE, "cliopatria.geojson.zip");
+    if (!existsSync(zip)) {
+      console.log("fetching cliopatria (47 MB)");
+      execFileSync("curl", ["-sS", "--fail", "--retry", "2", "-L", "-A", "theatre-build-script", "-o", zip, CLIO]);
+    }
+    const all = JSON.parse(execFileSync("unzip", ["-p", zip], { maxBuffer: 1 << 29 }).toString("utf8"));
+    const b = EUROPE_BOUNDS;
+    const features = all.features.filter((f: any) => {
+      const p = f.properties;
+      if (!f.geometry || p.FromYear > 1811 || p.ToYear < 1811) return false;
+      const polys: Pt[][][] = f.geometry.type === "Polygon" ? [f.geometry.coordinates] : f.geometry.coordinates;
+      const pts = polys.flatMap((poly) => poly[0] as Pt[]);
+      const xs = pts.map((q) => q[0]), ys = pts.map((q) => q[1]);
+      return xs.some((x) => x > b.west) && xs.some((x) => x < b.east) && ys.some((y) => y > b.south) && ys.some((y) => y < b.north);
+    });
+    writeFileSync(file, JSON.stringify({ type: "FeatureCollection", features }));
+  }
+  return JSON.parse(readFileSync(file, "utf8"));
+}
+
+/** Which power on the strategic sheet each state of 1811 stands with. A state not listed is drawn as plain land. */
+const RHINE = ["Kingdom of Bavaria", "Kingdom of Württemberg", "Kingdom of Saxony", "Kingdom of Westphalia", "Grand Duchy of Baden", "Grand Duchy of Berg", "Grand Duchy of Hesse", "Grand Duchy of Würzburg", "Duchy of Nassau", "Duchy of Mecklenburg", "Duchy of Anhalt", "Saxe-Altenburg", "Grand Duchy of Saxe-Weimar-Eisenach", "Principality of Reuss-Gera", "Principality of Lippe", "Principality of Waldeck and Pyrmont", "Principality of Hohenzollern-Sigmaringen", "Principality of Regensberg", "Principality of Liechtenstein"];
+const STATE_POWER: Record<string, string> = {
+  "First French Empire": "france", "Kingdom of Italy (Napoleonic)": "france", "Kingdom of Naples (Napoleonic)": "france", "Helvetic Republic": "france",
+  "Grand Duchy of Tuscany": "france", "Free City of Lübeck": "france", "Free City of Danzig": "france",
+  ...Object.fromEntries(RHINE.map((n) => [n, "rhine"])),
+  "United Kingdom": "britain", "British Empire": "britain", "British Colonial Empire": "britain",
+  "Kingdom of Portugal": "portugal", "Kingdom of Spain": "spain-cadiz",
+  "Russian Empire": "russia", "Austrian Empire": "austria", "Kingdom of Prussia": "prussia", "Duchy of Warsaw": "warsaw",
+  "Denmark-Norway": "denmark", "Kingdom of Sweden": "sweden", "Ottoman Empire": "ottoman",
+};
+
 function lands(b: Bounds, tol: number, minExtent: number): { name: string; powerId?: string; rings: Pt[][] }[] {
   const groups = new Map<string, { name: string; powerId?: string; rings: Pt[][] }>();
   const put = (name: string, powerId: string | undefined, ring: Pt[]) => {
@@ -231,30 +269,43 @@ function lands(b: Bounds, tol: number, minExtent: number): { name: string; power
     const key = `${name}|${powerId ?? ""}`;
     (groups.get(key) ?? groups.set(key, { name, ...(powerId ? { powerId } : {}), rings: [] }).get(key)!).rings.push(s);
   };
-  for (const f of naturalEarth("ne_50m_admin_0_countries").features) {
-    const name: string = f.properties.ADMIN ?? f.properties.NAME ?? f.properties.name;
+  // The states of 1811, from Cliopatria. Names in brackets there are empires summed up, which would double the ground.
+  for (const f of cliopatria1811().features) {
+    const name: string = f.properties.Name;
+    if (name.startsWith("(")) continue;
     const g = f.geometry;
     if (!g) continue;
     const polys: Pt[][][] = g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+    // Cliopatria has no Prussia between 1809 and 1813; the shape it calls the Confederation of the Rhine in those years is Prussia after Tilsit.
+    const shown = name === "Confederation of the Rhine" ? "Kingdom of Prussia" : name;
     for (const poly of polys) {
       let ring = poly[0] as Pt[]; // outer ring only
       if (!ring || ring.length < 4) continue;
       const first = ring[0]!, last = ring[ring.length - 1]!;
       if (first[0] === last[0] && first[1] === last[1]) ring = ring.slice(0, -1);
+      if (shown === "First French Empire") {
+        // Cliopatria draws the Spain that French armies hold as part of the Empire. South of the Pyrenees it is King Joseph's.
+        const spain = (q: Pt) => q[0] < 3.4 && q[1] < 43.35 - ((q[0] + 1.8) * 0.92) / 5;
+        const edge = (inSide: (q: Pt) => boolean) => (p1: Pt, p2: Pt): Pt => {
+          let lo = inSide(p1) ? p1 : p2, hi = inSide(p1) ? p2 : p1;
+          for (let n = 0; n < 30; n++) { const mid: Pt = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2]; if (inSide(mid)) lo = mid; else hi = mid; }
+          return lo;
+        };
+        const not = (q: Pt) => !spain(q);
+        put("Spain held by the French", "spain-joseph", halfPlane(ring, spain, edge(spain)));
+        put(shown, "france", halfPlane(ring, not, edge(not)));
+        continue;
+      }
+      put(shown, STATE_POWER[shown], ring);
+    }
+  }
+  // Cliopatria leaves Sicily empty in 1811: the island itself, from Natural Earth, for the Bourbon court.
+  for (const f of naturalEarth("ne_50m_admin_0_countries").features) {
+    if ((f.properties.ADMIN ?? f.properties.NAME) !== "Italy") continue;
+    for (const poly of f.geometry.coordinates as Pt[][][]) {
+      const ring = (poly[0] as Pt[]).slice(0, -1);
       const [mx, my] = middle(ring);
-      if (name === "Italy") {
-        const sicily = mx > 12 && mx < 16 && my > 36.4 && my < 38.4;
-        const sardinia = mx > 8 && mx < 10 && my > 38.8 && my < 41.4;
-        put(sicily ? "Sicily" : sardinia ? "Sardinia" : "Italy", sicily ? "sicily" : sardinia ? undefined : "france", ring);
-      } else if (name === "Russia" && mx > 19 && mx < 23 && my > 54 && my < 55.5 && extent(ring) < 4) {
-        put("East Prussia", "prussia", ring);
-      } else if (name === "Germany") {
-        put("Germany, west", "rhine", halfPlane(ring, (p) => p[0] <= 12, atLon(12)));
-        put("Germany, east", "prussia", halfPlane(ring, (p) => p[0] >= 12, atLon(12)));
-      } else if (name === "Poland") {
-        put("Poland, north", "prussia", halfPlane(ring, (p) => p[1] >= 53.3, atLat(53.3)));
-        put("Poland", "warsaw", halfPlane(ring, (p) => p[1] <= 53.3, atLat(53.3)));
-      } else put(name, LAND_POWER[name], ring);
+      if (mx > 12 && mx < 16 && my > 36.4 && my < 38.4) put("Kingdom of Sicily", "sicily", ring);
     }
   }
   return [...groups.values()].sort((x, y) => x.name.localeCompare(y.name));
@@ -520,7 +571,7 @@ async function main() {
   const coast = coastline("ne_10m_coastline", b, 0.003, 0.03);
   const europe = coastline("ne_50m_coastline", EUROPE_BOUNDS, 0.03, 0.25);
   const borders = frontiers(b);
-  const europeLands = lands(EUROPE_BOUNDS, 0.07, 0.6);
+  const europeLands = lands(EUROPE_BOUNDS, 0.05, 0.25);
   console.log(`lands ${europeLands.length}, ${europeLands.reduce((a, l) => a + l.rings.reduce((s, r) => s + r.length, 0), 0)} points; without a power: ${europeLands.filter((l) => !l.powerId).map((l) => l.name).join(", ")}`);
   const named = rivers(b);
 

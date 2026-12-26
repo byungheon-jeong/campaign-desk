@@ -109,7 +109,7 @@ export const rawStrategic: StrategicInput = {
   fronts,
   politics,
   powers,
-  europe: { bounds: EUROPE_BOUNDS, coast: EUROPE_COAST, lands: EUROPE_LANDS },
+  europe: { bounds: EUROPE_BOUNDS, coast: EUROPE_COAST, lands: EUROPE_LANDS, credit: "Borders as they stood in 1811: Cliopatria, Seshat Global History Databank (CC BY 4.0), simplified. Sicily from Natural Earth." },
   divergences: rawDivergences,
   watch: [
     "Whether Reynier is still at Sabugal on the 28th, and whether Junot's men can still fight.",

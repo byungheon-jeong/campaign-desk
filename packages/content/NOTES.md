@@ -311,16 +311,15 @@ The operational and strategic sheets as they stand at 15:00 on 27 March 1811. Th
 
 PICTURES: places=38 forces=23 divergences=33
 
-**The lands of Europe.** The strategic map shades each land by the power that held it (`europe.lands`, built by
-`scripts/build-theatre.ts` from Natural Earth's modern countries). Modern outlines stand in for the borders of
-1811, so the shading is a guide and not a survey. The splits made: Germany is cut at 12 degrees east (west to
-the Confederation of the Rhine, east to Prussia); Poland is cut at 53.3 degrees north (north to Prussia, the rest
-to the Duchy of Warsaw); Kaliningrad goes to Prussia; Sicily is taken out of Italy for the Bourbon court, and
-Sardinia is left unshaded. Belgium, the Netherlands, Luxembourg, Switzerland, mainland Italy (the Kingdom of
-Italy and Murat's Naples together), Slovenia and Croatia are drawn with France; Finland, the Baltic lands,
-Belarus, Ukraine, Moldova and Georgia with Russia; Hungary, Bohemia and Slovakia with Austria; Norway with
-Denmark; the Balkans, Romania, Greece and Cyprus with the Ottomans. All of Spain is drawn as King Joseph's:
-the patriot government's ground (Cádiz, Galicia, Valencia, the south-east) shows on the operational sheet.
+The lands on the Europe map are the states of 1811 themselves, cut by `scripts/build-theatre.ts` from the
+Cliopatria dataset of historical polities (Seshat Global History Databank, CC BY 4.0, simplified). Each state is
+shaded by the stance of the power it stands with: the Kingdoms of Italy and Naples, the Swiss and the annexed
+Hanse towns with France; the German kingdoms and duchies with the Confederation of the Rhine. Two gaps in the
+dataset are filled: it has no Prussia between 1809 and 1813 (the shape it labels "Confederation of the Rhine" in
+those years is Prussia after Tilsit, and is drawn as Prussia), and no Sicily in 1811 (the island is taken from
+Natural Earth). Sardinia, Serbia, the Barbary states and Persia are left unshaded. The dataset draws the Spain that French
+armies hold as part of the Empire; south of the Pyrenees that ground is given to King Joseph, and its "Kingdom
+of Spain" (the ground still free) to the Regency in Cádiz.
 
 **Ranks.** Every force on the operational sheet has an `echelon` and a `branch` for its symbol. Tactical units
 are ranked by their numbers unless `echelon` is set: Wellington's two bodies are drawn as an army, Sánchez as

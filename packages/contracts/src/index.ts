@@ -365,6 +365,8 @@ export const Strategic = z.object({
       coast: z.array(z.array(GeoPoint)),
       /** Lands to shade by the stance of the power that holds them. Modern outlines stand in for the borders of the day. */
       lands: z.array(z.object({ name: z.string(), powerId: z.string().optional(), rings: z.array(z.array(GeoPoint)) })).default([]),
+      /** Where the borders come from, shown under the map. */
+      credit: z.string().optional(),
     })
     .optional(),
   /** How this timeline differs from real history, oldest first. Out-of-character knowledge, shown as such. */

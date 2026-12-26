@@ -753,3 +753,4 @@ tr.fail .mark { color: var(--fail); }
 .map-legend.unit-legend svg.ui-key { width: 30px; height: 26px; }
 .op-leader line { stroke-width: 0.5; stroke-opacity: 1; }
 .op-leader circle { r: 1; }
+.eu-credit { font-size: 0.68rem; color: var(--ink-3); margin-top: 0.3rem; }

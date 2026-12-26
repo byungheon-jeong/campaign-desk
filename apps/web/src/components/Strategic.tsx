@@ -122,6 +122,7 @@ function EuropeMap({ s }: { s: Strategic }) {
           </li>
         ))}
       </ul>
+      {s.europe?.credit && <div className="eu-credit">{s.europe.credit}</div>}
       <div className="eu-info" aria-live="polite">
         {chosen ? <><strong>{chosen.name}</strong> <span className="tag">{STANCE_WORDS[chosen.stance]}</span><div>{chosen.note}</div></> : <span className="quiet">Click a power to see where it stands.</span>}
       </div>

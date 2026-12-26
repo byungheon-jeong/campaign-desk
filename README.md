@@ -47,7 +47,7 @@ Keys go into the macOS Keychain, never into the campaign file.
 - **Operational**: the whole theatre on real geography, drawn openly, with march arrows and an enlarged window on the crowded part. Only forces tied to the tactical sheet take their doubt from what the character knows.
 - **Strategic**: the war and its politics, and a running list of where this timeline has left real history.
 
-The referee moves all three through effects, so they stay in step with play. Coast, rivers and frontiers are made with Natural Earth (public domain). Relief is from the Copernicus DEM GLO-90 (credit shown under the map). `packages/content/scripts/build-theatre.ts` rebuilds both.
+The referee moves all three through effects, so they stay in step with play. Coast, rivers and frontiers are made with Natural Earth (public domain). Relief is from the Copernicus DEM GLO-90 (credit shown under the map). The Europe map uses the real borders of 1811 from the Cliopatria dataset (Seshat Global History Databank, CC BY 4.0). `packages/content/scripts/build-theatre.ts` rebuilds both.
 
 ## Memory and research
 

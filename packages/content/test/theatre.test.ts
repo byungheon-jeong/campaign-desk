@@ -204,7 +204,7 @@ describe("the strategic picture", () => {
 
   it("shades the lands of Europe by the power that holds them", () => {
     const lands = strategic.europe!.lands;
-    expect(lands.length).toBeGreaterThan(40);
+    expect(lands.length).toBeGreaterThan(30);
     const ids = new Set(strategic.powers.map((p) => p.id));
     for (const l of lands) {
       if (l.powerId !== undefined) expect(ids.has(l.powerId), `${l.name} is given to a real power`).toBe(true);
@@ -214,12 +214,16 @@ describe("the strategic picture", () => {
       }
     }
     // Every power but the patriot government shut up in Cádiz has ground of its own.
-    for (const id of ids) if (id !== "spain-cadiz") expect(lands.some((l) => l.powerId === id), `${id} has land`).toBe(true);
+    for (const id of ids) expect(lands.some((l) => l.powerId === id), `${id} has land`).toBe(true);
     const owner = (name: string) => lands.find((l) => l.name === name)?.powerId;
-    expect(owner("Sicily")).toBe("sicily");
-    expect(owner("Germany, east")).toBe("prussia");
-    expect(owner("Poland")).toBe("warsaw");
-    expect(owner("Sardinia")).toBeUndefined();
+    // The states are those of 1811, not modern countries.
+    expect(owner("Kingdom of Sicily")).toBe("sicily");
+    expect(owner("Kingdom of Prussia")).toBe("prussia");
+    expect(owner("Duchy of Warsaw")).toBe("warsaw");
+    expect(owner("Kingdom of Westphalia")).toBe("rhine");
+    expect(owner("First French Empire")).toBe("france");
+    expect(owner("Kingdom of Sardinia")).toBeUndefined();
+    expect(lands.some((l) => ["Germany", "Poland", "Italy", "Belgium"].includes(l.name))).toBe(false);
     // The capital of each power stands on its own land.
     const inRing = (ring: Pt[], x: number, y: number) => {
       let within = false;
