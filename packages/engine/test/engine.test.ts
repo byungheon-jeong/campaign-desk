@@ -582,7 +582,7 @@ describe("review findings", () => {
       { type: "detach", fromUnitId: "bde", newUnitId: "d1", name: "Party", composition: [{ arm: "horse", men: 10 }], toPlaceId: "ford", posture: "watching" },
       { type: "set_person", personId: "aide", status: "wounded" },
     ];
-    for (const e of visible) expect(sealed(e), e.type).toMatch(/sealed check must not carry anything Charles would see.*open check with onlyIf/);
+    for (const e of visible) expect(sealed(e), e.type).toMatch(/sealed check must not carry anything Charles Test would see.*open check with onlyIf/);
     const w = makeWorld();
     w.units.push({ ...w.units.find((u) => u.id === "picket")!, id: "troop", name: "Spare Troop", placeId: "wood" });
     expect(sealed({ type: "merge", unitId: "troop", intoUnitId: "bde" }, w)).toMatch(/sealed check must not carry/);
@@ -608,8 +608,8 @@ describe("review findings", () => {
 
   it("5: leak-checks the summary and body of letters addressed to him", () => {
     const letter = (to: string, summary: string, body: string): EffectInput => ({ type: "send_letter", from: "chief", to, summary, body, etaHours: 1 });
-    expect(v({ always: [letter("hero", "They will burn the mill.", "Be ready.")] }).join()).toMatch(/summary of a letter to Charles gives away something hidden \("burn the mill"\)/);
-    expect(v({ always: [letter("hero", "Orders.", "I hear the ford floods at night.")] }).join()).toMatch(/body of a letter to Charles gives away something hidden/);
+    expect(v({ always: [letter("hero", "They will burn the mill.", "Be ready.")] }).join()).toMatch(/summary of a letter to Charles Test gives away something hidden \("burn the mill"\)/);
+    expect(v({ always: [letter("hero", "Orders.", "I hear the ford floods at night.")] }).join()).toMatch(/body of a letter to Charles Test gives away something hidden/);
     expect(v({ always: [letter("hero", "Orders.", "Hold the wood.")] })).toEqual([]);
     expect(v({ always: [{ type: "send_letter", from: "foe", to: "chief", summary: "They will burn the mill.", body: "x", etaHours: 1 }] })).toEqual([]);
   });
@@ -641,8 +641,8 @@ describe("review findings", () => {
     expect(fix(["officer is rash"])).toBe("");
     expect(v({ always: [{ type: "set_fact", statement: "x", leakMarkers: ["mill"] }] }).join()).toMatch(/always\[0\] \(set_fact\): leak marker "mill" is too short/);
     // Already in what he knows: a belief, a letter, the intent.
-    expect(fix(["camped at Eastby"])).toMatch(/already appears in what Charles knows/);
-    expect(fix(["Find a crossing"])).toMatch(/already appears in what Charles knows/);
+    expect(fix(["camped at Eastby"])).toMatch(/already appears in what Charles Test knows/);
+    expect(fix(["Find a crossing"])).toMatch(/already appears in what Charles Test knows/);
     // Already in the order he has just confirmed.
     const p = plan({ fixFacts: [{ statement: "x", leakMarkers: ["watch the ford"] }] });
     expect(validatePlan(makeWorld(), p)).toEqual([]);

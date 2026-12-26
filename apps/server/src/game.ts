@@ -41,6 +41,11 @@ export function createGame(deps: Deps) {
     return s;
   };
   const gm = () => deps.makeGameMaster(settings());
+  /** The character's name, for messages. */
+  const who = (): string => {
+    const w = store.world();
+    return w.people.find((p) => p.id === w.player.personId)?.name ?? "The character";
+  };
 
   function settingsPublic(): SettingsPublic {
     const hasKey = Object.fromEntries(PROVIDERS.map((p) => [p, keys.has(p)])) as Record<ProviderId, boolean>;
@@ -102,27 +107,36 @@ export function createGame(deps: Deps) {
 
   /** Work that follows a turn without holding up play: look up what the referee had to guess, fold old turns into chapters. */
   let background: Promise<void> = Promise.resolve();
+  const refusedFolds = new Set<string>();
   function afterTurn(finished: Turn): void {
     background = background.then(async () => {
-      try {
-        const world = store.world();
-        for (const question of finished.plan?.researchRequests ?? []) {
+      const world = store.world();
+      for (const question of finished.plan?.researchRequests ?? []) {
+        try {
           checkBudget();
           const known = store.searchMemory({ query: question, audiences: ["outside"], kinds: ["research", "story"], limit: 6, includeSpoilers: true });
           const note = record("researcher", finished.seq, await gm().research({ question, setting: settingLine(world), now: world.now, known, searchStory }));
           // Asked for by the referee, so it stays with the referee: its very subject could hint at hidden things.
           store.addMemory({ id: randomUUID(), kind: "research", audience: "hidden", gameDate: world.now, title: note.title, text: `Question: ${question}\n\n${note.answer}`, tags: note.tags, sources: note.sources, spoiler: note.spoiler, turnSeq: finished.seq, createdAt: new Date().toISOString() });
+        } catch (e) {
+          deps.hiddenLog?.(`after turn ${finished.seq}: research "${question}": ${(e as Error).message}`);
         }
-        for (const audience of ["player", "hidden"] as const) {
+      }
+      for (const audience of ["player", "hidden"] as const) {
+        try {
           const batch = foldCandidates(store, audience);
-          if (batch.length === 0) continue;
+          const key = batch.map((e) => e.id).join(",");
+          if (batch.length === 0 || refusedFolds.has(key)) continue;
           checkBudget();
           const ch = record("chronicler", finished.seq, await gm().summarise({ audience, entries: batch, setting: settingLine(world) }));
-          if (audience === "player" && leaks(`${ch.title} ${ch.text}`).length) continue;
+          if (audience === "player" && leaks(`${ch.title} ${ch.text}`).length) {
+            refusedFolds.add(key);
+            continue;
+          }
           store.foldMemory({ chapter: { id: randomUUID(), kind: "chapter", audience, gameDate: batch[0]!.gameDate, title: ch.title, text: ch.text, tags: ch.tags, sources: [], spoiler: false, createdAt: new Date().toISOString() }, entryIds: batch.map((e) => e.id) });
+        } catch (e) {
+          deps.hiddenLog?.(`after turn ${finished.seq}: folding ${audience} entries: ${(e as Error).message}`);
         }
-      } catch (e) {
-        deps.hiddenLog?.(`after turn ${finished.seq}: ${(e as Error).message}`);
       }
     });
   }
@@ -130,7 +144,7 @@ export function createGame(deps: Deps) {
 
   /** A research note as the player may see it: a spoiler keeps its text until he opens it. */
   function shut(e: MemoryEntry): MemoryEntry {
-    return e.spoiler ? { ...e, text: "", sources: [] } : e;
+    return e.spoiler ? { ...e, text: "", sources: [], tags: [] } : e;
   }
   function notes(): { notes: MemoryEntry[] } {
     return { notes: store.listMemory({ audiences: ["outside"], kinds: ["research"], includeSpoilers: true }).map(shut) };
@@ -170,7 +184,7 @@ export function createGame(deps: Deps) {
       answer = record("reveal", turn.seq, await gm().reveal({ world, situation: turn.situation, question: q, memory: pack(ALL, view0, turn.situation, q) })).answer;
       entryMode = "reveal";
     } else if (mode === "research") {
-      const known = store.searchMemory({ query: q, audiences: ["outside"], kinds: ["research", "story"], limit: 6, includeSpoilers: true });
+      const known = store.searchMemory({ query: q, audiences: ["outside"], kinds: ["research", "story"], limit: 6 });
       const note = record("researcher", turn.seq, await gm().research({ question: q, setting: settingLine(world), now: world.now, known, searchStory }));
       // The note and the answer share one id, so the screen can open the full note later.
       store.addMemory({ id, kind: "research", audience: "outside", gameDate: world.now, title: note.title, text: note.answer, tags: note.tags, sources: note.sources, spoiler: note.spoiler, turnSeq: turn.seq, createdAt: new Date().toISOString() });
@@ -185,7 +199,7 @@ export function createGame(deps: Deps) {
       let r = record("ask", turn.seq, await gm().ask({ view, situation: turn.situation, question: q, history, memory }));
       if (leaks(r.answer).length) r = record("ask", turn.seq, await gm().ask({ view, situation: turn.situation, question: q, history, memory }));
       if (leaks(r.answer).length) {
-        r = { mode: "charles", answer: "Charles cannot answer that from what he knows. You can step outside the story for the hidden truth.", suggestOutside: true };
+        r = { mode: "charles", answer: `${who()} cannot answer that from what he knows. You can step outside the story for the hidden truth.`, suggestOutside: true };
       }
       answer = r.answer;
       entryMode = r.mode;
@@ -211,7 +225,7 @@ export function createGame(deps: Deps) {
       const view = buildPlayerView(store.world());
       const readBack = record("interpreter", turn.seq, await gm().interpret({ view, situation: turn.situation, orderText: raw, previous: turn.draft?.readBack, memory: pack(PLAYER, view, turn.situation, raw) }));
       const hit = leaks(JSON.stringify(readBack));
-      if (hit.length) throw new GameError("The read-back mentioned something Charles cannot know, so it was thrown away. Try again.", 502);
+      if (hit.length) throw new GameError(`The read-back mentioned something ${who()} cannot know, so it was thrown away. Try again.`, 502);
       const fresh = store.currentTurn();
       move(fresh, "drafted");
       fresh.draft = { rawText: raw, revision: (fresh.draft?.revision ?? 0) + 1, readBack };
@@ -257,6 +271,12 @@ export function createGame(deps: Deps) {
     void run();
   }
 
+  /** Questions asked while a turn was being worked out belong to the stored turn; keep them when saving. */
+  function keepQuestions(turn: Turn): void {
+    const stored = store.currentTurn();
+    if (stored.seq === turn.seq) turn.qa = stored.qa;
+  }
+
   /** Carries a committed turn forward from whatever stage was last saved. Safe to call again after a failure. */
   async function run(): Promise<void> {
     if (busy) return;
@@ -291,6 +311,7 @@ export function createGame(deps: Deps) {
           deps.hiddenLog?.(`turn ${turn.seq}: referee plan refused three times: ${rejected!.join(" | ")}`);
           throw Object.assign(new Error("The referee's ruling broke the rules of the game three times and was refused. Nothing has been rolled. Try again, or choose another model for the referee in Settings."), { retryable: true });
         }
+        keepQuestions(turn);
         move(turn, "planned");
         turn.plan = plan;
         turn.seed = deps.seed ? deps.seed() : randomInt(1, 2 ** 31 - 1);
@@ -305,11 +326,14 @@ export function createGame(deps: Deps) {
         move(turn, "rolled");
         turn.rolls = res.rolls;
         turn.digest = res.digest;
-        store.commitResolution({ expectedVersion: world.version, world: res.world, turn, events: res.events });
-        // Both records of the turn go on the shelf at once, written by code: his, and the referee's.
+        // Both records of the turn go on the shelf, written by code: his, and the referee's.
+        // They are filed first and under fixed ids, so a failure before the commit only means the
+        // same entries are written again when the turn is re-run from its saved seed.
         const filed = chronicleEntries(turn, world, res, undefined, new Date().toISOString());
         store.addMemory(filed.player);
         store.addMemory(filed.hidden);
+        keepQuestions(turn);
+        store.commitResolution({ expectedVersion: world.version, world: res.world, turn, events: res.events });
         try {
           store.backup(`turn-${turn.seq}`);
         } catch {
@@ -343,9 +367,10 @@ export function createGame(deps: Deps) {
             situation = s;
             break;
           }
-          rejected = ["The report stated things Charles cannot know. Write only from the view and the digest."];
+          rejected = ["The report stated things the character cannot know. Write only from the view and the digest."];
         }
-        if (!situation) throw Object.assign(new Error("The report twice mentioned things Charles cannot know and was thrown away."), { retryable: true });
+        if (!situation) throw Object.assign(new Error(`The report twice mentioned things ${who()} cannot know and was thrown away.`), { retryable: true });
+        keepQuestions(turn);
         store.openNextTurn({ finished: turn, situation });
         afterTurn(turn);
       }

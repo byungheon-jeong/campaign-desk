@@ -41,6 +41,27 @@ Keys go into the macOS Keychain, never into the campaign file.
    written, so a failure or a restart never throws them again.
 5. **Report**, and the next situation.
 
+## Memory and research
+
+- **Long memory.** Every turn files two records, written by code: the player's (his order, what he
+  saw, how it ended) and the referee's (its reasoning, every roll, sealed ones included). Older
+  turns are folded into chapters. Each role is handed, per call, the chapters, the last few turns
+  and older entries that mention what is in play. Player-side roles only ever get the player's
+  record; the referee gets everything.
+- **The story so far** is loaded onto the same shelf when a campaign is created (77 entries for the
+  first campaign). The **Chronicle** drawer shows and searches the player's side of it.
+- **Look it up** (beside Ask) sends a researcher to real sources: Wikipedia, Project Gutenberg, any
+  page those lead to, and, on Claude, web search. It files a note with its sources in the **Notes**
+  drawer. A note that tells what really happened after the campaign's present date is kept shut
+  until you open it. Looking things up never moves the clock.
+- **The referee can ask for research too**: up to three questions a turn about things it had to
+  guess. They are looked up after the turn and kept for the referee alone.
+- **Terrain** on the sketch map is part of the campaign's content (`map.terrain`): high ground,
+  ridges, woods, valleys, marsh. Most of it is drawn for the sketch, not surveyed.
+
+Wikimedia asks automated clients to say who they are: set `PROJECT_URL` in
+`packages/agents/src/research/tools.ts` to a page of your own before heavy use.
+
 ## Layout
 
 ```
@@ -61,8 +82,12 @@ No real model has been run against this: the build environment had no API key. T
 shapes were checked against the SDK and current documentation, and the whole turn runs on the
 placeholder, but the first real turn is the real test of the prompts.
 
+The researcher's tools were tested against recorded replies only. Wikipedia and Gutendex could not
+be reached from the build environment; fetching a Gutenberg book was checked live.
+
 ## Not in stage 1
 
 Harriet's desk and letters on one calendar, replay from an earlier turn, corrections to facts,
-full agents such as Claude Code as the game master, import of the older story, real terrain.
+full agents such as Claude Code as the game master, surveyed terrain. The engine, store and
+prompts name no campaign; some labels on the screen still say "Charles".
 `packages/content/src` contains the hidden side of the opening position: reading it spoils it.

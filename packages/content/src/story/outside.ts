@@ -4,6 +4,11 @@ import type { StoryEntry } from "./entry";
  * Out of character: how the story is kept, design rulings, comparisons with real history, open questions.
  * `spoiler: true` marks notes that tell real history of this war after the campaign's present date
  * (27 March 1811).
+ *
+ * An outside note that is not a spoiler can be handed to the out-of-character answerer, so it must
+ * hold nothing that only a hidden entry supports: no result of a roll the player's character has
+ * not seen the outcome of, nothing from the household play of mid-March 1811 onwards, and not
+ * Harriet's secret. Those belong in the hidden entries. The tests guard the phrases.
  */
 export const outside: StoryEntry[] = [
   {
@@ -150,7 +155,7 @@ The list written when the story stood at 5 March 1811, with what play has answer
 1. Where does Masséna stop: Ciudad Rodrigo, Guarda or somewhere foolish? Answered in part: he turned south for Coria, starved, and by 22 March was heading home by Sabugal and Alfaiates.
 2. Do the burned villages get fed? Yes, so far: Trant is feeding them well.
 3. Whom does Wellington send south to relieve Badajoz, and does Charles's force lose men to it? Changed: Badajoz fell on 14 March and Beresford must besiege it. Still open for Charles's force.
-4. Does Ney quarrel with Masséna and lose his command, as in real history? Not so far: he obeyed the march south and has not broken with him.
+4. Does Ney quarrel with Masséna and lose his command, as in real history? Not so far as Charles knows: Ney went south with him, and on 22 March was still his rearguard near Guarda.
 5. Can Charles win back the Portuguese troops, or make peace with Baccelar? Overtaken: he keeps the mounted Portuguese. Peace with Baccelar is open.
 6. What did the court martial for Pombal decide, and did Masséna answer the letter? Open.
 7. When does Charles become a general? Open.
@@ -188,12 +193,12 @@ To check: Sir Robert Wilson really led the 20th to the Cape, so the story needs 
     slug: "outside-marriage-open-points",
     audience: "outside",
     title: "Open points about the marriage in the later story",
-    tags: ["open questions", "harriet", "haddon hall", "lisbon", "lady maria fane", "john"],
+    tags: ["open questions", "harriet", "lisbon", "lady maria fane", "john"],
     text: `
 The story after June 1808 was written before Charles had a wife. The points raised, with what the household play has since answered:
 
 - Does he see Harriet between June 1808 and March 1811? The documents say no visit home is recorded and that he had not seen her for nearly three years. The household play overrules this: she came to Lisbon in July 1809 and he had five days with her. Whether they have met since is not told.
-- When does he see Haddon Hall? Not yet. It is still her surprise.
+- When is he told the secret she promised him in June 1808? Not yet: it waits until he comes home for it.
 - Do they have a child? Not decided. It was offered as a thread for autumn 1809 and not taken up.
 - Where are her letters? He promised to write every week. None are written out for Corunna, Ocaña or Coimbra. A letter from him about the Pombal killings, in December 1810, was offered as a scene and not played.
 - What does she do when he is wounded? Answered: she got it out of John and came to Lisbon.
@@ -233,7 +238,7 @@ Five older files on the player's own computer are superseded where they differ (
     slug: "outside-real-manners-family",
     audience: "outside",
     title: "The real people behind Charles, John and Lord Robert",
-    tags: ["real history", "charles", "john", "lord robert manners", "duke of rutland", "haddon hall", "bramber"],
+    tags: ["real history", "charles", "john", "lord robert manners", "duke of rutland", "bramber"],
     text: `
 Charles is an altered version of the real Lord Charles Manners, second son of the 4th Duke of Rutland, born 24 October 1780, who became a general and was an MP from 1802. The story's Charles sits for a rotten borough, not for Cambridgeshire, the real man's county seat.
 
@@ -241,7 +246,7 @@ The real 4th Duke died on 24 October 1787. In the story he lives until 1799. The
 
 The real Captain Lord Robert Manners lost a leg at the Battle of the Saintes and died of tetanus on 23 April 1782. Everything about the Admiral after 1782 is invented, and his promotion dates are estimates by seniority. Charles also had a real younger brother of the same name, born in 1781, who became an army officer: keep the two Roberts apart.
 
-Real places and customs used: women were barred from the Commons galleries in 1778 and listened round the ventilator shaft in the roof; the Rutlands controlled a seat at Bramber, which had 20 voters in 1816; Haddon Hall had belonged to the Manners since 1567 and was little used. In 1804 the real President of the Board of Trade was another man; in the story John has the post (proposed).`,
+Real places and customs used: women were barred from the Commons galleries in 1778 and listened round the ventilator shaft in the roof; the Rutlands controlled a seat at Bramber, which had 20 voters in 1816. In 1804 the real President of the Board of Trade was another man; in the story John has the post (proposed).`,
   },
   {
     slug: "outside-real-harriet",
@@ -286,11 +291,9 @@ Her consolidation in Lisbon was simulated once with John behind her: she passed 
 
 Her standing in late October 1810, as judged: supplies, transport and Wellington very strong; merchants, nobles, Church, Regency and hospitals strong; the poor good; the British legation and the safety of the people around her weak.
 
-Revised estimates for summer 1811, the game master's own and not settled: formal thanks from the Regency 90%; the mounted corps made permanent, paid and equipped 80% (the March roll then failed: "not yet"); the Tower and Sword approved in Rio 75%, and Rio is slow, so not much before July; Baccelar's charge losing its force in Lisbon 75%, in the north 45%.
+Revised estimates for summer 1811, the game master's own and not settled: formal thanks from the Regency 90%; the mounted corps made permanent, paid and equipped 80%; the Tower and Sword approved in Rio 75%, and Rio is slow, so not much before July; Baccelar's charge losing its force in Lisbon 75%, in the north 45%.
 
 Traps named: the corps must not look like the Manners family's private army; Lamego still counts against Charles; Beresford's pride if Lisbon says "Manners's horse" too loudly.
-
-Proposed and left to the campaign: that her boats and bread get Beresford across the Guadiana about a week sooner than in real history.
 
 Threads offered and not taken up: a leak at her Thursday table; Cádiz in 1810; a child; a missed Friday; fever in January 1811; Wellington and Sousa each asking her help against the other.`,
   },

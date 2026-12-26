@@ -32,7 +32,7 @@ export function hoursBetween(earlier: GameTime, later: GameTime): number {
   return (toMinutes(later) - toMinutes(earlier)) / 60;
 }
 
-/** "Wednesday 27 March 1811, 3 pm" */
+/** "Saturday 27 March 1700, 3 pm" */
 export function formatGameTime(t: GameTime): string {
   const p = parts(t);
   const weekday = WEEKDAYS[new Date(Date.UTC(p.y, p.mo - 1, p.d)).getUTCDay()]!;

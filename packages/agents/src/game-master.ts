@@ -8,7 +8,8 @@ import { askSchema, buildAskCall } from "./player/ask.js";
 import { buildInterpretCall, interpretSchema } from "./player/interpret.js";
 import { buildNarrateCall, narrateSchema, sceneSoFar } from "./player/narrate.js";
 import { runResearch, type ResearchDeps } from "./research/research.js";
-import type { FetchLike, LookupLike } from "./research/tools.js";
+import { createPinnedFetch } from "./research/pinned-fetch.js";
+import type { FetchLike, LookupLike, PinnedFetchLike, ToolName } from "./research/tools.js";
 import { describeFailure, runRole, type RunDeps } from "./run.js";
 import { buildRefereeCall, refereeSchema } from "./truth/referee.js";
 import { buildRevealCall, revealSchema } from "./truth/reveal.js";
@@ -24,6 +25,13 @@ export type Internals = {
   fetch?: FetchLike;
   /** How host names are resolved before a page is opened. Defaults to the system resolver; null switches the check off. */
   lookup?: LookupLike | null;
+  /**
+   * How a page is fetched from the one address that was resolved and checked. Defaults to a direct
+   * https connection to that address when the app uses its own fetch and resolver; null switches it off.
+   */
+  fetchPinned?: PinnedFetchLike | null;
+  /** Time limits for single research tools, in milliseconds. */
+  toolTimeouts?: Partial<Record<ToolName, number>>;
 };
 
 /** Which role's model a role borrows when none is chosen for it. */
@@ -33,6 +41,12 @@ const systemLookup: LookupLike = async (host) => {
   const { lookup } = await import("node:dns/promises");
   return (await lookup(host, { all: true })).map((a) => a.address);
 };
+
+/** True when Node has been told to send the built-in fetch through a proxy named in the environment. */
+function behindProxy(): boolean {
+  const env = process.env;
+  return Boolean(env.NODE_USE_ENV_PROXY) && Boolean(env.HTTPS_PROXY || env.https_proxy);
+}
 
 export function createGameMasterWith(config: GameMasterConfig, internals: Internals = {}): GameMaster {
   const fake = createFakeGameMaster();
@@ -45,12 +59,17 @@ export function createGameMasterWith(config: GameMasterConfig, internals: Intern
   };
 
   const lookup = internals.lookup === null ? undefined : (internals.lookup ?? (internals.fetch ? undefined : systemLookup));
+  // The request goes to the address that was checked, unless the app's fetch is told to use a proxy:
+  // a proxy resolves names itself, and a direct connection past it would fail or be wrong.
+  const fetchPinned = internals.fetchPinned === null || !lookup ? undefined : (internals.fetchPinned ?? (internals.fetch || behindProxy() ? undefined : createPinnedFetch()));
   const researchDeps: ResearchDeps = {
     resolve: (ref) => deps.resolve(ref, "researcher"),
     sleep: deps.sleep,
     now: deps.now,
     fetch: internals.fetch ?? ((url, init) => fetch(url, init)),
     ...(lookup ? { lookup } : {}),
+    ...(fetchPinned ? { fetchPinned } : {}),
+    ...(internals.toolTimeouts ? { toolTimeouts: internals.toolTimeouts } : {}),
     noWebSearch: new Set(),
     ...(internals.timeoutMs !== undefined ? { timeoutMs: internals.timeoutMs } : {}),
   };

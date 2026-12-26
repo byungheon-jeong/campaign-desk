@@ -73,7 +73,7 @@ export function settingLine(world: World): string {
   return [`${world.campaignName}.`, who, `The date is ${formatGameTime(world.now)}.`, first].filter((s) => s !== "").join(" ");
 }
 
-/** "27 March 1811, 3 pm to 4 pm", or with the second date when the span crosses midnight. */
+/** "27 March 1700, 3 pm to 4 pm", or with the second date when the span crosses midnight. */
 function spanText(from: GameTime, to: GameTime): string {
   const strip = (t: GameTime) => formatGameTime(t).replace(/^\S+ /, "");
   const a = strip(from);
@@ -111,8 +111,8 @@ const rollLine = (r: Roll): string => {
  * Ids are `<turn id>:player` and `<turn id>:hidden`, so filing the same turn twice is harmless.
  *
  * `createdAt`: the engine has no clock. Pass the wall-clock ISO time to stamp the entries with it.
- * Left out, it is derived from the game time the turn ended at ("1811-03-27T16:00" becomes
- * "1811-03-27T16:00:00.000Z"), which is deterministic but is not a real time of writing.
+ * Left out, it is derived from the game time the turn ended at ("1700-03-27T16:00" becomes
+ * "1700-03-27T16:00:00.000Z"), which is deterministic but is not a real time of writing.
  */
 export function chronicleEntries(turn: Turn, before: World, after: Resolution, nextHeadline?: string, createdAt?: string): { player: MemoryEntry; hidden: MemoryEntry } {
   if (!turn.order) throw new Error(`Turn ${turn.seq} has no confirmed order: nothing to chronicle.`);

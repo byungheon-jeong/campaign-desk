@@ -5,7 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MemoryEntry, Settings, World } from "@desk/contracts";
 import type { MemoryAudience, MemoryKind, Situation, Turn } from "@desk/contracts";
-import { BACKUPS_KEPT, buildMemoryPack, foldCandidates, ftsQuery, openStore } from "../src/index.ts";
+import { storyEntries } from "@desk/content";
+import { BACKUPS_KEPT, buildMemoryPack, foldCandidates, ftsQuery, openStore, relevantShares } from "../src/index.ts";
 
 function makeWorld(): World {
   return World.parse({
@@ -532,6 +533,90 @@ describe("buildMemoryPack and foldCandidates", () => {
     }
     const hiddenOnly = buildMemoryPack(s, { audiences: ["hidden"], terms: ["almeida"] });
     expect(audiencesOf(hiddenOnly)).toEqual(new Set(["hidden"]));
+  });
+
+  it("shares the relevant entries among the audiences", () => {
+    expect(relevantShares(["player", "hidden", "outside"], 8)).toEqual({ hidden: 3, outside: 2, player: 3 });
+    expect(relevantShares(["player", "outside"], 8)).toEqual({ outside: 2, player: 6 });
+    expect(relevantShares(["hidden"], 8)).toEqual({ hidden: 8 });
+    expect(relevantShares(["outside"], 5)).toEqual({ outside: 5 });
+    expect(relevantShares(["hidden", "outside", "player"], 1)).toEqual({ hidden: 1, outside: 0, player: 0 });
+    expect(relevantShares([], 8)).toEqual({});
+    for (const set of SUBSETS) for (const n of [0, 1, 2, 3, 8, 20]) expect(Object.values(relevantShares(set, n)).reduce((a, b) => a + b, 0), `${set} ${n}`).toBe(n);
+  });
+
+  describe("on a shelf shaped like a real campaign's", () => {
+    // What the engine hands over at the opening: the character's place, his units, and the names in the situation.
+    const terms = [
+      "the oak wood", "riflemen and light infantry", "20th light dragoons", "mounted portuguese", "the four guns", "the scouts",
+      "lieutenant colonel taylor", "captain ormsby", "don julián sánchez", "viscount wellington", "general reynier", "general junot",
+      "marshal ney", "marshal masséna", "general drouet", "sabugal", "the horse ford", "the upper ford", "alfaiates", "the hills to the south",
+    ];
+    const count = (a: MemoryEntry[], audience: MemoryAudience) => a.filter((e) => e.audience === audience).length;
+
+    beforeEach(() => {
+      const story = storyEntries();
+      expect(count(story, "player")).toBeGreaterThan(40);
+      expect(count(story, "hidden")).toBeGreaterThan(3);
+      for (const e of story) s.addMemory(e);
+      s.addMemory(entry({ id: "note-ford", audience: "outside", kind: "research", title: "Fords of the upper river in spring", text: "Above the town the river could be forded by horse at several places when the water was low." }));
+      s.addMemory(entry({ id: "note-ref", audience: "hidden", kind: "research", title: "How a corps of that army posted its outlying pickets", text: "A corps at rest kept cavalry pickets a few miles out on each road and by each ford." }));
+      s.addMemory(entry({ id: "note-spoil", audience: "outside", kind: "research", title: "What really happened at Sabugal", text: "The real action at the ford.", spoiler: true }));
+    });
+
+    it("one shared search would give the referee nothing but the player's story", () => {
+      const shared = s.searchMemory({ query: terms.join(" "), audiences: ALL, kinds: ["turn", "story", "research"], includeSpoilers: true, includeFolded: true, limit: 8 });
+      expect(count(shared, "hidden")).toBeLessThan(3);
+    });
+
+    it("the referee gets hidden entries and research notes back, with the notes first", () => {
+      const p = buildMemoryPack(s, { audiences: ALL, terms, includeSpoilers: true });
+      expect(p.relevant).toHaveLength(8);
+      expect(new Set(ids(p.relevant)).size).toBe(8);
+      expect(count(p.relevant, "hidden")).toBeGreaterThanOrEqual(3);
+      expect(count(p.relevant, "outside")).toBeGreaterThanOrEqual(2);
+      expect(count(p.relevant, "player")).toBeGreaterThanOrEqual(1);
+      const of = (a: MemoryAudience) => p.relevant.filter((e) => e.audience === a);
+      expect(of("hidden")[0]!.id).toBe("note-ref");
+      expect(of("outside").slice(0, 2).every((e) => e.kind === "research")).toBe(true);
+      // The audiences take turns, so a pack cut short for size still holds some of each.
+      expect(p.relevant.slice(0, 3).map((e) => e.audience)).toEqual(["hidden", "outside", "player"]);
+    });
+
+    it("the out-of-character answerer gets notes that are not spoilers, and one audience gets the whole limit", () => {
+      const asker = buildMemoryPack(s, { audiences: ["player", "outside"], terms });
+      expect(count(asker.relevant, "outside")).toBeGreaterThanOrEqual(2);
+      expect(count(asker.relevant, "hidden")).toBe(0);
+      expect(ids(asker.relevant)).toContain("note-ford");
+      expect(ids(asker.relevant)).not.toContain("note-spoil");
+      expect(asker.relevant.some((e) => e.spoiler)).toBe(false);
+      const alone = buildMemoryPack(s, { audiences: ["player"], terms });
+      expect(alone.relevant).toHaveLength(8);
+      expect(count(alone.relevant, "player")).toBe(8);
+    });
+
+    it("a share that cannot be filled goes to the others", () => {
+      const p = buildMemoryPack(s, { audiences: ALL, terms: ["ormsby"], includeSpoilers: true, relevantLimit: 8 });
+      expect(p.relevant.length).toBeGreaterThan(0);
+      expect(count(p.relevant, "player")).toBe(p.relevant.length - count(p.relevant, "hidden") - count(p.relevant, "outside"));
+      const wide = buildMemoryPack(s, { audiences: ALL, terms: ["oak wood", "ormsby", "taylor"], includeSpoilers: true, relevantLimit: 8 });
+      expect(count(wide.relevant, "player")).toBeGreaterThan(3);
+    });
+  });
+
+  it("words found in most entries do not decide what is relevant", () => {
+    const hero = "Aurelia";
+    for (let i = 1; i <= 12; i++) s.addMemory(entry({ id: `st-${i}`, audience: "player", kind: "story", title: `${hero} in year ${i}`, text: `${hero} and the Ninth Legion marched. ${hero} wrote home. ${hero} ${hero} ${hero}.` }));
+    s.addMemory(entry({ id: "st-ford", audience: "player", kind: "story", title: "The crossing", text: "The Ninth Legion crossed at Blackwater ford under the legate." }));
+    s.addMemory(entry({ id: "st-other", audience: "player", kind: "story", title: "Winter quarters", text: "Nothing of note, and no word of the legion." }));
+    // One shared search also returns entries that match on nothing but the name and the standing unit.
+    expect(s.searchMemory({ query: `${hero} ninth legion blackwater`, audiences: ["player"], limit: 3 })).toHaveLength(3);
+    const p = buildMemoryPack(s, { audiences: ["player"], terms: [hero, "ninth legion", "blackwater"], relevantLimit: 3 });
+    expect(ids(p.relevant)).toEqual(["st-ford"]);
+    // A caller may name common words itself, and a search left with no word falls back to all of them.
+    const told = buildMemoryPack(s, { audiences: ["player"], terms: ["winter", "blackwater"], commonTerms: ["Blackwater"], relevantLimit: 3 });
+    expect(ids(told.relevant)).toEqual(["st-other"]);
+    expect(buildMemoryPack(s, { audiences: ["player"], terms: [hero], relevantLimit: 3 }).relevant).toHaveLength(3);
   });
 
   it("trims to maxChars: relevant from the end first, then the oldest chapters down to their titles", () => {

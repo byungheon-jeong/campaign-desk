@@ -169,7 +169,7 @@ export function Notes({ api }: { api: Api }) {
   if (error) return <p className="error" role="alert">{error}</p>;
   if (!notes) return <p className="quiet">Opening the notes…</p>;
   if (notes.length === 0) {
-    return <p className="quiet">No notes yet. Use “Look it up” beside Ask to search real sources; the referee's own look-ups are filed here too.</p>;
+    return <p className="quiet">No notes yet. Use “Look it up” beside Ask to search real sources.</p>;
   }
   const sorted = [...notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   async function open(id: string) {
@@ -178,7 +178,7 @@ export function Notes({ api }: { api: Api }) {
   }
   return (
     <>
-      <p className="quiet">Looked up in real sources, outside the story. Charles does not know these things; the referee may use them.</p>
+      <p className="quiet">Looked up in real sources, outside the story. They are not part of what the character knows. The referee may use them, and keeps its own look-ups to itself.</p>
       <ul className="notes">
         {sorted.map((n) => {
           const closed = n.spoiler && n.text.trim() === "";

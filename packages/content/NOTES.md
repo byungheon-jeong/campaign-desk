@@ -145,6 +145,13 @@ STORY: player=56 hidden=6 outside=15 total=77
   only a year, 1 January. Treat these as order, not as fact. Standing subjects have no date.
 - Player entries carry no dice, odds or referee's remarks, and nothing dated after the opening.
   "The 28th" appears only as Wellington's stated plan.
+- Outside notes that are not spoilers can be handed to the out-of-character answerer, so they hold
+  nothing that only a hidden entry supports. Review of 26 December 2026: the result of the March throw on
+  the mounted corps was cut from the household estimates note (the hidden entry on the peacock has it),
+  and the line on Harriet's boats for Beresford was moved to the hidden entry on Harriet and Beresford; Haddon Hall was taken out of the
+  marriage open points and the real-family note (the real ownership is now in the hidden Haddon entry);
+  and open question 4 now says of Ney only what Charles has seen. The estimates note stays outside,
+  with its percentages and without their results. A test guards these phrases. Counts are unchanged.
 - Spoiler is set on outside notes that tell real history of this war after 27 March 1811. I set it
   cautiously: the note on real March 1811 is marked because it points at how the real retreat went on.
 

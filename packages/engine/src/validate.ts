@@ -10,54 +10,60 @@ export const MAX_RESEARCH_REQUESTS = 3;
 
 type Outcome = "pass" | "fail" | "skip";
 
-const SEALED_ADVICE =
-  "a sealed check must not carry anything Charles would see, or its result is given away. Keep the hidden event in the sealed check, and add an open check with onlyIf on it for whether his side notices; put what he sees there";
+/** The player's character as the campaign names him, for messages to the referee. Nothing here knows any campaign. */
+function heroName(w: World): string {
+  return w.people.find((p) => p.id === w.player.personId)?.name.trim() || "the player's character";
+}
+
+const sealedAdvice = (hero: string) =>
+  `a sealed check must not carry anything ${hero} would see, or its result is given away. Keep the hidden event in the sealed check, and add an open check with onlyIf on it for whether his side notices; put what he sees there`;
 
 /** Why the character would see this effect at once, judged against the world as it stands when the effect is applied. */
 function seenByPlayer(w: World, e: Effect): string | undefined {
   const here = w.player.placeId;
+  const hero = heroName(w);
   const own = (id: string) => {
     const u = w.units.find((x) => x.id === id);
     return u !== undefined && u.playerCommand === true && u.placeId === here ? u : undefined;
   };
   switch (e.type) {
     case "observe":
-      return "an observation is something Charles learns";
+      return `an observation is something ${hero} learns`;
     case "lose_track":
-      return "losing track is something Charles knows";
+      return `losing track is something ${hero} knows`;
     case "reveal_place":
     case "reveal_route":
-      return "it changes Charles's map";
+      return `it changes ${hero}'s map`;
     case "set_intent":
-      return "Charles is told his new intent";
+      return `${hero} is told his new intent`;
     case "move_player":
-      return "Charles knows where he himself goes";
+      return `${hero} knows where he himself goes`;
     case "send_letter":
-      return e.to === w.player.personId ? "the letter is addressed to Charles" : undefined;
+      return e.to === w.player.personId ? `the letter is addressed to ${hero}` : undefined;
     case "apply_loss": {
       const u = own(e.unitId);
-      return u ? `${u.name} is under Charles's eye` : undefined;
+      return u ? `${u.name} is under ${hero}'s eye` : undefined;
     }
     case "move_unit": {
       const u = own(e.unitId);
-      if (u) return `${u.name} is under Charles's eye`;
+      if (u) return `${u.name} is under ${hero}'s eye`;
       const moving = w.units.find((x) => x.id === e.unitId);
-      return moving?.playerCommand === true && e.toPlaceId === here ? `${moving.name} would arrive where Charles is` : undefined;
+      return moving?.playerCommand === true && e.toPlaceId === here ? `${moving.name} would arrive where ${hero} is` : undefined;
     }
     case "set_unit": {
       const u = own(e.unitId);
       const visible = e.posture !== undefined || e.fatigue !== undefined || e.ammoPct !== undefined || e.foodDays !== undefined || e.positionNote !== undefined;
-      return u && visible ? `${u.name} is under Charles's eye` : undefined;
+      return u && visible ? `${u.name} is under ${hero}'s eye` : undefined;
     }
     case "detach": {
       const u = own(e.fromUnitId);
-      if (u) return `${u.name} is under Charles's eye`;
+      if (u) return `${u.name} is under ${hero}'s eye`;
       const parent = w.units.find((x) => x.id === e.fromUnitId);
-      return parent?.playerCommand === true && e.toPlaceId === here ? `the detachment would arrive where Charles is` : undefined;
+      return parent?.playerCommand === true && e.toPlaceId === here ? `the detachment would arrive where ${hero} is` : undefined;
     }
     case "merge": {
       const u = own(e.unitId) ?? own(e.intoUnitId);
-      return u ? `${u.name} is under Charles's eye` : undefined;
+      return u ? `${u.name} is under ${hero}'s eye` : undefined;
     }
     default:
       return undefined;
@@ -118,7 +124,7 @@ export function validatePlan(world: World, planIn: RefereePlan, order?: Confirme
       const fault = markerFault(m.marker);
       const low = m.marker.trim().toLowerCase();
       if (fault) add(`${m.where}: leak marker "${m.marker}" is too short: ${fault}`);
-      else if (viewText.includes(low)) add(`${m.where}: leak marker "${m.marker}" already appears in what Charles knows, so honest text would be refused; choose a phrase that only the hidden fact would use`);
+      else if (viewText.includes(low)) add(`${m.where}: leak marker "${m.marker}" already appears in what ${heroName(world)} knows, so honest text would be refused; choose a phrase that only the hidden fact would use`);
       else if (orderText.includes(low)) add(`${m.where}: leak marker "${m.marker}" already appears in the player's order, so honest text would be refused; choose a phrase that only the hidden fact would use`);
     }
   }
@@ -178,12 +184,12 @@ export function validatePlan(world: World, planIn: RefereePlan, order?: Confirme
       if (e.type === "observe") {
         const tells = e.subject.kind === "matter" ? e.subject.id : undefined;
         for (const m of leaks(`${e.statement}\n${e.source}`, tells)) {
-          add(`${at}: the statement or source contains the guarded phrase "${m}". If Charles is really learning that hidden fact here, make the subject {"kind":"matter","id":"<the fact's id>"}; otherwise reword it`);
+          add(`${at}: the statement or source contains the guarded phrase "${m}". If ${heroName(world)} is really learning that hidden fact here, make the subject {"kind":"matter","id":"<the fact's id>"}; otherwise reword it`);
         }
       }
       if (e.type === "send_letter" && e.to === world.player.personId) {
-        for (const m of leaks(e.summary)) add(`${at}: the summary of a letter to Charles gives away something hidden ("${m}")`);
-        for (const m of leaks(e.body)) add(`${at}: the body of a letter to Charles gives away something hidden ("${m}")`);
+        for (const m of leaks(e.summary)) add(`${at}: the summary of a letter to ${heroName(world)} gives away something hidden ("${m}")`);
+        for (const m of leaks(e.body)) add(`${at}: the body of a letter to ${heroName(world)} gives away something hidden ("${m}")`);
       }
     });
   }
@@ -207,8 +213,8 @@ export function validatePlan(world: World, planIn: RefereePlan, order?: Confirme
         const faults = applyEffect(w, e, ctx);
         for (const msg of faults) add(`${where}[${i}] (${e.type}): ${msg}`);
         if (!sealed || faults.length) return;
-        if (why !== undefined) add(`${where}[${i}] (${e.type}): ${why}, and ${SEALED_ADVICE}`);
-        else if (ctx.lines.length > linesBefore) add(`${where}[${i}] (${e.type}): Charles would see this happen, and ${SEALED_ADVICE}`);
+        if (why !== undefined) add(`${where}[${i}] (${e.type}): ${why}, and ${sealedAdvice(heroName(w))}`);
+        else if (ctx.lines.length > linesBefore) add(`${where}[${i}] (${e.type}): ${heroName(w)} would see this happen, and ${sealedAdvice(heroName(w))}`);
       });
     };
     apply(plan.always, "always");
@@ -222,7 +228,7 @@ export function validatePlan(world: World, planIn: RefereePlan, order?: Confirme
       const u = w.units.find((x) => x.id === ctx.playerWith);
       const place = (id: string) => w.places.find((p) => p.id === id)?.name ?? id;
       if (u && u.placeId !== w.player.placeId) {
-        add(`move_player says Charles goes to ${place(w.player.placeId)} with ${u.name}, but that unit ends at ${place(u.placeId)}. move_player moves no unit: add a move_unit for it in "always" or in the same effect list, or leave out unitId`);
+        add(`move_player says ${heroName(w)} goes to ${place(w.player.placeId)} with ${u.name}, but that unit ends at ${place(u.placeId)}. move_player moves no unit: add a move_unit for it in "always" or in the same effect list, or leave out unitId`);
       }
     }
   };

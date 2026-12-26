@@ -66,7 +66,7 @@ Weak points: everything depends on Friday; and when the French leave, 12,000 peo
     text: `
 Unknown to Charles. Harriet told him in June 1808 only that she has a secret, nicer than his, to be told "when you come home for it". He had noticed old plaster on the hem of her gown and an owl feather, and has been careful not to think about them.
 
-The secret is Haddon Hall, the old Manners house near Bakewell in Derbyshire, a few miles from Chatsworth. The family had hardly used it since moving to Belvoir. In the spring of 1808 John gave it to Harriet in writing: "Nobody can come in unless you say so." It has no glass in the east wing, owls, and a kitchen last used under Queen Anne (John's gift and the owls are inventions). Elizabeth would not have her live there alone and is helping to restore it, roof first; Elizabeth has a key. John pays for the roof.
+The secret is Haddon Hall, the old Manners house near Bakewell in Derbyshire, a few miles from Chatsworth. The family had hardly used it since moving to Belvoir. In the spring of 1808 John gave it to Harriet in writing: "Nobody can come in unless you say so." In real history it had belonged to the Manners since 1567 and was little used. It has no glass in the east wing, owls, and a kitchen last used under Queen Anne (John's gift and the owls are inventions). Elizabeth would not have her live there alone and is helping to restore it, roof first; Elizabeth has a key. John pays for the roof.
 
 The plan was Belvoir as Harriet's base while Charles is abroad, London for the season, and Haddon for summers at first and then as their real home. It also settles a tender point quietly: until Elizabeth has a boy, Charles is John's heir, and a house of Harriet's own means nobody can say she is waiting for Elizabeth's.
 
@@ -85,7 +85,9 @@ After the Mondego, Harriet was at the height of her influence in Lisbon. Her aim
 
 She heard from a mule contractor what Beresford's army lacked for the siege of Badajoz: bridge boats, bread at the depot at Estremoz, and shoes. Within days she had river boats, wine casks and biscuit on the road, with 5,000 pairs of shoes, and went as far as Estremoz with them. Rolled: the boats arrived (needed 55, rolled 24); the bread refilled the depot (70, 53); the shoes did not reach the British in time (75, 79): made on Lisbon lasts, they fit only the Portuguese brigades. Beresford laughed until he had to sit down. "I lived in Montevideo with your husband. He used to bring me problems at breakfast. I see that it's now a family business."
 
-Beresford did not become a firm ally, by three points (75, 78): a friend in private, careful in public. Wellington approved (75, 15): "The boats were useful." Her workshops did not cope with the doubled orders (60, 85).`,
+Beresford did not become a firm ally, by three points (75, 78): a friend in private, careful in public. Wellington approved (75, 15): "The boats were useful." Her workshops did not cope with the doubled orders (60, 85).
+
+Proposed, left to the campaign: her boats and bread get Beresford across the Guadiana about a week sooner than in real history.`,
   },
   {
     slug: "hidden-1811-03-the-peacock",

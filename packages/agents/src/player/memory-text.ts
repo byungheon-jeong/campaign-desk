@@ -5,6 +5,7 @@
  */
 import type { MemoryEntry, MemoryPack } from "@desk/contracts";
 import { AgentError } from "../errors.js";
+import { fenceResearchNote } from "../fence.js";
 
 type Audience = MemoryEntry["audience"];
 
@@ -37,6 +38,11 @@ export function guardMemory(role: "interpreter" | "narrator" | "ask", pack: Memo
   }
 }
 
+/**
+ * One entry as text. Research notes are fenced as reference material that carries no instructions,
+ * with any fence tag inside them taken out, wherever this is used (referee, reveal, ask, the
+ * researcher's known notes, the chronicler).
+ */
 const KIND: Record<MemoryEntry["kind"], string> = { turn: "turn", chapter: "chapter", story: "story", research: "research note" };
 
 export function entryText(e: MemoryEntry, showAudience: boolean): string {
@@ -52,7 +58,9 @@ export function entryText(e: MemoryEntry, showAudience: boolean): string {
     : e.kind === "research"
       ? "\nSources: none given."
       : "";
-  return `### [${label.join("; ")}] ${e.title.trim()}\n${e.text.trim()}${sources}`;
+  const body = `### [${label.join("; ")}] ${e.title.trim()}\n${e.text.trim()}${sources}`;
+  // A research note is a model's writing from web pages: title, text and quotations all go inside the fence.
+  return e.kind === "research" ? fenceResearchNote(body) : body;
 }
 
 /**

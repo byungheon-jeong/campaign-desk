@@ -13,7 +13,7 @@ import type { ResolvedModel } from "../models.js";
 import { entryText } from "../player/memory-text.js";
 import { usageFor, type TokenCounts } from "../pricing.js";
 import { BACKOFF_MS, TimedOut, buildMessages, correctionNote, describeFailure, rejectsSchema, timeText, tokensOf, withTimeLimit } from "../run.js";
-import { MAX_TOOL_CALLS, createToolKit, normaliseUrl, type FetchLike, type LookupLike, type ToolKit, type ToolName } from "./tools.js";
+import { MAX_TOOL_CALLS, createToolKit, normaliseUrl, type FetchLike, type LookupLike, type PinnedFetchLike, type ToolKit, type ToolName } from "./tools.js";
 
 export type ResearchInput = {
   question: string;
@@ -199,6 +199,10 @@ export type ResearchDeps = {
   now: () => number;
   fetch: FetchLike;
   lookup?: LookupLike;
+  /** Connects to the address that `lookup` returned and was checked, and to no other. */
+  fetchPinned?: PinnedFetchLike;
+  /** Time limits for single tools, in milliseconds, in place of the defaults. */
+  toolTimeouts?: Partial<Record<ToolName, number>>;
   /** Models whose provider refused its own web search; they get the app's tools only from then on. */
   noWebSearch: Set<string>;
   timeoutMs?: number;
@@ -225,6 +229,8 @@ export async function runResearch(input: ResearchInput, ref: ModelRef, deps: Res
       const kit = createToolKit({
         fetch: deps.fetch,
         ...(deps.lookup ? { lookup: deps.lookup } : {}),
+        ...(deps.fetchPinned ? { fetchPinned: deps.fetchPinned } : {}),
+        ...(deps.toolTimeouts ? { timeouts: deps.toolTimeouts } : {}),
         ...(input.searchStory ? { searchStory: input.searchStory } : {}),
         signal,
         maxCalls: useWeb() ? MAX_TOOL_CALLS - WEB_SEARCH_USES : MAX_TOOL_CALLS,

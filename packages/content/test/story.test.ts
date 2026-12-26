@@ -112,6 +112,33 @@ describe("the story as memory", () => {
     }
   });
 
+  it("keeps what only the hidden record or the provisional household play supports away from the player and the out-of-character answerer", () => {
+    // Everything a player-side role can be handed: the player's own record, and outside notes that are not spoilers.
+    const open = entries.filter((e) => e.audience === "player" || (e.audience === "outside" && !e.spoiler));
+    expect(open.length).toBeGreaterThan(60);
+    const hiddenOnly = [
+      /roll then failed|march roll/i, // the mounted corps not made permanent
+      /boats and bread|guadiana|estremoz/i, // Harriet supplying Beresford, mid-March onwards
+      /haddon/i, // her secret
+      /her surprise/i,
+      /peacock|papers are not signed|bird\b/i, // the colours
+      /read in every church|treasury is empty/i, // the pensions, late March onwards
+      /has not broken with|did not break with|did not refuse/i, // dice on the enemy's side
+      /by one point|by two points|saw his party cross|sent a rider back/i,
+      /in a queue|careless upstream|few sentries|past fighting/i,
+      /needed \d+|rolled \d+|\(\d{2}, \d{2}\)/i,
+    ];
+    for (const e of open) for (const re of hiddenOnly) expect(whole(e), `${e.id} ${re}`).not.toMatch(re);
+    // The same things are still on the shelf for the referee.
+    const hidden = entries.filter((e) => e.audience === "hidden").map(whole).join("\n");
+    for (const needle of ["Haddon Hall", "was not made permanent", "the boats arrived", "Guadiana", "peacock", "Ney did not break with"]) expect(hidden, needle).toContain(needle);
+    // The estimates note stays out of character and keeps its estimates, without their results.
+    const estimates = entries.find((e) => e.id === "story-outside-household-estimates")!;
+    expect(estimates.audience).toBe("outside");
+    expect(estimates.spoiler).toBe(false);
+    expect(estimates.text).toContain("made permanent, paid and equipped 80%");
+  });
+
   it("puts the recent campaign on the shelf for the player", () => {
     const recent = entries.filter((e) => e.audience === "player" && e.gameDate && e.gameDate >= "1811-03-05T00:00");
     expect(recent.length).toBeGreaterThanOrEqual(5);

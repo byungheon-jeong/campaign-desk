@@ -1,1 +1,1 @@
-{"name":"@desk/db","private":true,"version":"0.1.0","type":"module","exports":{".":"./src/index.ts"},"dependencies":{"@desk/contracts":"*","better-sqlite3":"^13.2.0"},"devDependencies":{"@types/better-sqlite3":"^9.6.0"}}
+{"name":"@desk/db","private":true,"version":"0.1.0","type":"module","exports":{".":"./src/index.ts"},"dependencies":{"@desk/contracts":"*","better-sqlite3":"^13.2.0"},"devDependencies":{"@types/better-sqlite3":"^9.6.0","@desk/content":"*"}}

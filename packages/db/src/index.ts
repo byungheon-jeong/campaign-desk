@@ -447,21 +447,63 @@ export const PACK_RECENT_TURNS = 4;
 export const PACK_RELEVANT_LIMIT = 8;
 export const PACK_MAX_CHARS = 24000;
 
+const RELEVANT_KINDS: MemoryKind[] = ["turn", "story", "research"];
+/** The order in which audiences take their turn in `relevant`: what the player has not seen comes first. */
+const RELEVANT_ORDER: MemoryAudience[] = ["hidden", "outside", "player"];
+/** Below this many entries, an audience's shelf is too small for "found in most of them" to mean anything. */
+const COMMON_MIN_ENTRIES = 4;
+
+/** The words of a text as the full-text index sees them: letters and digits, lower case, each once. */
+function wordsOf(raw: string): string[] {
+  return [...new Set(String(raw).toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])];
+}
+
+/**
+ * How `limit` relevant entries are shared among the audiences asked for. One audience has them all.
+ * Otherwise the hidden record has three in eight (rounded up), research and other outside notes
+ * two in eight (at least one), and the player's own record the rest; where the player's record is
+ * not asked for, the rest goes to the first audience in the list.
+ */
+export function relevantShares(audiences: MemoryAudience[], limit: number): Partial<Record<MemoryAudience, number>> {
+  const set = [...new Set(audiences)];
+  if (set.length === 0) return {};
+  if (set.length === 1) return { [set[0]!]: limit };
+  const out: Partial<Record<MemoryAudience, number>> = {};
+  let left = limit;
+  const give = (a: MemoryAudience, n: number) => {
+    const v = Math.max(0, Math.min(left, n));
+    out[a] = (out[a] ?? 0) + v;
+    left -= v;
+  };
+  const rest: MemoryAudience = set.includes("player") ? "player" : set[0]!;
+  if (set.includes("hidden") && rest !== "hidden") give("hidden", Math.ceil((limit * 3) / 8));
+  if (set.includes("outside") && rest !== "outside") give("outside", Math.max(1, Math.floor((limit * 2) / 8)));
+  give(rest, left);
+  return out;
+}
+
 /**
  * What one role is handed from the shelf for one call. Every entry comes from a store query for
  * exactly the audiences given, so the pack never holds any other audience.
  *   chapters: every unfolded chapter, oldest first.
  *   recent:   the unfolded entries of the last `recentTurns` turns (default 4), oldest first. With
  *             more than one audience a turn has one entry for each, and all of them are kept.
- *   relevant: older turns (folded ones too), story and research found by `terms`, best first,
- *             leaving out anything already in `recent`; at most `relevantLimit` (default 8).
+ *   relevant: older turns (folded ones too), story and research found by `terms`, leaving out
+ *             anything already in `recent`; at most `relevantLimit` (default 8). Each audience is
+ *             searched on its own and has its own share (see `relevantShares`), so a long player
+ *             story cannot crowd out the hidden record or the research notes. Within the hidden
+ *             and outside shares, research notes come before other entries. A share an audience
+ *             cannot fill goes to the others. The list runs the audiences in turn, best first.
+ *             Words found in more than half of an audience's entries (the character's own name,
+ *             "the", his standing units) are left out of that audience's search, as are any
+ *             `commonTerms` given; if that leaves no word, the search runs on all of them.
  * Spoilers are left out unless `includeSpoilers`.
  * If titles and text together exceed `maxChars` (default 24000), relevant entries are dropped from
  * the end, and then the oldest chapters are cut down to their titles, until it fits or nothing more can go.
  */
 export function buildMemoryPack(
   store: Store,
-  args: { audiences: MemoryAudience[]; terms: string[]; includeSpoilers?: boolean; recentTurns?: number; relevantLimit?: number; maxChars?: number },
+  args: { audiences: MemoryAudience[]; terms: string[]; includeSpoilers?: boolean; recentTurns?: number; relevantLimit?: number; maxChars?: number; commonTerms?: string[] },
 ): MemoryPack {
   const audiences = [...new Set(args.audiences)];
   const includeSpoilers = args.includeSpoilers === true;
@@ -483,12 +525,40 @@ export function buildMemoryPack(
 
   const taken = new Set([...chapters, ...recent].map((e) => e.id));
   let relevant: MemoryEntry[] = [];
-  const query = args.terms.join(" ");
-  if (relevantLimit > 0 && query.trim() !== "") {
-    relevant = store
-      .searchMemory({ query, audiences, kinds: ["turn", "story", "research"], includeSpoilers, includeFolded: true, limit: Math.min(SEARCH_MAX_LIMIT, relevantLimit + taken.size) })
-      .filter((e) => allowed(e) && !taken.has(e.id))
-      .slice(0, relevantLimit);
+  const words = wordsOf(args.terms.join(" ")).slice(0, SEARCH_MAX_TERMS);
+  if (relevantLimit > 0 && words.length > 0) {
+    const given = new Set(wordsOf((args.commonTerms ?? []).join(" ")));
+    const order = RELEVANT_ORDER.filter((a) => audiences.includes(a));
+    const found = new Map<MemoryAudience, MemoryEntry[]>();
+    for (const audience of order) {
+      const shelf = store.listMemory({ audiences: [audience], kinds: RELEVANT_KINDS, includeSpoilers, includeFolded: true }).filter((e) => e.audience === audience);
+      const docs = shelf.map((e) => new Set(wordsOf(`${e.title} ${e.text} ${e.tags.join(" ")}`)));
+      const common = (w: string) => given.has(w) || (docs.length >= COMMON_MIN_ENTRIES && docs.filter((d) => d.has(w)).length * 2 > docs.length);
+      const telling = words.filter((w) => !common(w));
+      const hits = store
+        .searchMemory({ query: (telling.length ? telling : words).join(" "), audiences: [audience], kinds: RELEVANT_KINDS, includeSpoilers, includeFolded: true, limit: Math.min(SEARCH_MAX_LIMIT, relevantLimit + taken.size) })
+        .filter((e) => e.audience === audience && allowed(e) && !taken.has(e.id));
+      // Sourced notes lead the hidden and outside shares; the order within each group is the search's.
+      found.set(audience, audience === "player" ? hits : [...hits.filter((e) => e.kind === "research"), ...hits.filter((e) => e.kind !== "research")]);
+    }
+    const share = relevantShares(order, relevantLimit);
+    const take = new Map<MemoryAudience, number>(order.map((a) => [a, Math.min(share[a] ?? 0, found.get(a)!.length)]));
+    // What one audience could not use goes to the others, one entry at a time, in the same order.
+    for (let spare = relevantLimit - [...take.values()].reduce((n, v) => n + v, 0); spare > 0; ) {
+      const before = spare;
+      for (const a of order) {
+        if (spare > 0 && take.get(a)! < found.get(a)!.length) {
+          take.set(a, take.get(a)! + 1);
+          spare--;
+        }
+      }
+      if (spare === before) break;
+    }
+    for (let i = 0; relevant.length < relevantLimit; i++) {
+      const row = order.filter((a) => i < take.get(a)!).map((a) => found.get(a)![i]!);
+      if (!row.length) break;
+      relevant.push(...row);
+    }
   }
 
   const total = () => [...chapters, ...recent, ...relevant].reduce((n, e) => n + sizeOf(e), 0);
