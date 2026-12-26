@@ -1,0 +1,647 @@
+/**
+ * Shared contracts. Every package builds against this file and nothing else.
+ *
+ * The one rule that matters: there are two worlds.
+ *   - `World` is the hidden truth. Only the engine, the store, the referee role and the
+ *     explicit "reveal" route may touch it.
+ *   - `PlayerView` is what the player's character knows, suspects or could learn. The
+ *     interpreter, narrator and ask roles, and the browser, only ever receive this.
+ * `PlayerView` has no field that carries truth the character lacks. Keep it that way.
+ */
+import { z } from "zod";
+
+/* ───────────── basics ───────────── */
+
+/** Game time, local, minute precision: "1811-03-27T15:00". Compare as strings. */
+export const GameTime = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
+export type GameTime = z.infer<typeof GameTime>;
+
+export const Side = z.enum(["allied", "french", "neutral"]);
+export type Side = z.infer<typeof Side>;
+
+export const Confidence = z.enum(["certain", "probable", "guess", "rumour"]);
+export type Confidence = z.infer<typeof Confidence>;
+
+export const Basis = z.enum(["saw", "told", "inferred"]);
+export type Basis = z.infer<typeof Basis>;
+
+export const Arm = z.enum(["rifles", "infantry", "horse", "lancers", "gunners", "staff", "mixed"]);
+export type Arm = z.infer<typeof Arm>;
+
+export const Estimate = z.object({ low: z.number().int(), best: z.number().int(), high: z.number().int() });
+export type Estimate = z.infer<typeof Estimate>;
+
+/* ───────────── map ───────────── */
+
+export const Place = z.object({
+  id: z.string(),
+  name: z.string(),
+  /** Schematic coordinates, 0..100 on both axes, north at the top. Not to scale. */
+  x: z.number(),
+  y: z.number(),
+  kind: z.enum(["town", "village", "ford", "bridge", "wood", "ridge", "camp", "hq", "area"]),
+  /** Which bank of the main river it is on, where that matters. */
+  bank: z.enum(["east", "west", "none"]).default("none"),
+  /** True for places made up for the campaign rather than taken from a source. */
+  invented: z.boolean().default(false),
+  /** Does the player's character know this place exists? Unknown places never reach the view. */
+  knownToPlayer: z.boolean().default(true),
+  note: z.string().optional(),
+});
+export type Place = z.infer<typeof Place>;
+
+export const Crossing = z.object({ foot: z.boolean(), horse: z.boolean(), guns: z.boolean(), note: z.string().optional() });
+export type Crossing = z.infer<typeof Crossing>;
+
+export const Route = z.object({
+  id: z.string(),
+  from: z.string(),
+  to: z.string(),
+  miles: z.number(),
+  kind: z.enum(["road", "track", "cross_country"]),
+  /** Present when the route crosses the river. Says which arms can use it. */
+  crossing: Crossing.optional(),
+  knownToPlayer: z.boolean().default(true),
+});
+export type Route = z.infer<typeof Route>;
+
+export const MapSketch = z.object({
+  title: z.string(),
+  /** Shown on the map: "Sketch, not to scale". */
+  caveat: z.string(),
+  rivers: z.array(z.object({ id: z.string(), name: z.string(), points: z.array(z.tuple([z.number(), z.number()])) })),
+  labels: z.array(z.object({ text: z.string(), x: z.number(), y: z.number() })).default([]),
+});
+export type MapSketch = z.infer<typeof MapSketch>;
+
+/* ───────────── truth: units, people, facts ───────────── */
+
+export const Component = z.object({ arm: Arm, men: z.number().int().nonnegative(), guns: z.number().int().nonnegative().default(0) });
+export type Component = z.infer<typeof Component>;
+
+export const Posture = z.enum(["hidden", "camped", "marching", "deployed", "watching", "crossing", "resting", "routed"]);
+export type Posture = z.infer<typeof Posture>;
+
+export const Unit = z.object({
+  id: z.string(),
+  name: z.string(),
+  side: Side,
+  commanderId: z.string().optional(),
+  /** Under the player's command. */
+  playerCommand: z.boolean().default(false),
+  composition: z.array(Component),
+  /** A unit is always somewhere. Never null. */
+  placeId: z.string(),
+  positionNote: z.string().optional(),
+  posture: Posture,
+  /** 0 fresh .. 3 spent */
+  fatigue: z.number().int().min(0).max(3).default(0),
+  ammoPct: z.number().min(0).max(100).default(100),
+  foodDays: z.number().min(0).default(3),
+  /** Hidden: what this unit's commander currently intends. Enemy units especially. */
+  intent: z.string().optional(),
+  /** Hidden: what this unit's commander believes about the player's force. */
+  believes: z.array(z.string()).default([]),
+});
+export type Unit = z.infer<typeof Unit>;
+
+export const Person = z.object({
+  id: z.string(),
+  name: z.string(),
+  role: z.string(),
+  side: Side,
+  placeId: z.string(),
+  unitId: z.string().optional(),
+  status: z.enum(["well", "wounded", "dead", "captured", "missing"]).default("well"),
+  invented: z.boolean().default(false),
+  knownToPlayer: z.boolean().default(true),
+  /** Player-safe description. */
+  note: z.string().optional(),
+  /** Hidden: aims and private views. Never reaches the view. */
+  hiddenNote: z.string().optional(),
+});
+export type Person = z.infer<typeof Person>;
+
+/** Hidden truth that is not a unit, place or person. */
+export const Fact = z.object({
+  id: z.string(),
+  statement: z.string(),
+  /** "unset" facts must be fixed by the referee before they affect a result. */
+  status: z.enum(["fixed", "unset"]),
+  /** Distinctive words that must never appear in player-facing text while this fact is hidden. */
+  leakMarkers: z.array(z.string()).default([]),
+  /** Set when the player's character has learned it (then it is no longer a leak). */
+  learnedAt: GameTime.optional(),
+});
+export type Fact = z.infer<typeof Fact>;
+
+/* ───────────── belief: what the character knows ───────────── */
+
+export const BeliefSubject = z.object({ kind: z.enum(["unit", "person", "place", "route", "matter"]), id: z.string().optional() });
+export type BeliefSubject = z.infer<typeof BeliefSubject>;
+
+export const Belief = z.object({
+  id: z.string(),
+  holder: z.string(), // person id; "charles" in this campaign
+  subject: BeliefSubject,
+  /** One plain sentence, in the holder's terms. */
+  statement: z.string(),
+  /** Where the holder thinks the subject is, if the belief is about position. */
+  placeId: z.string().optional(),
+  strength: Estimate.optional(),
+  confidence: Confidence,
+  basis: Basis,
+  /** Who or what it came from: "own eyes", "scouts on the ridge", "captured letters". */
+  source: z.string(),
+  observedAt: GameTime,
+  learnedAt: GameTime,
+  /** Hours after which the belief counts as stale. Positions go stale fast; terrain slowly. */
+  staleAfterHours: z.number().default(12),
+  supersededBy: z.string().optional(),
+  /** "lost" = the holder knows he has lost track of the subject. */
+  state: z.enum(["current", "lost"]).default("current"),
+});
+export type Belief = z.infer<typeof Belief>;
+
+export const Letter = z.object({
+  id: z.string(),
+  from: z.string(),
+  to: z.string(),
+  writtenAt: GameTime,
+  dueAt: GameTime,
+  arrivedAt: GameTime.optional(),
+  status: z.enum(["in_transit", "arrived", "lost", "captured"]),
+  summary: z.string(),
+  body: z.string(),
+});
+export type Letter = z.infer<typeof Letter>;
+
+export const Intent = z.object({
+  from: z.string(),
+  givenAt: GameTime,
+  headline: z.string(),
+  points: z.array(z.string()),
+});
+export type Intent = z.infer<typeof Intent>;
+
+/* ───────────── the world (hidden truth) ───────────── */
+
+export const World = z.object({
+  campaignId: z.string(),
+  campaignName: z.string(),
+  /** Bumped by the store on every commit. */
+  version: z.number().int().default(0),
+  now: GameTime,
+  sunset: z.string().regex(/^\d{2}:\d{2}$/),
+  sunrise: z.string().regex(/^\d{2}:\d{2}$/),
+  player: z.object({ personId: z.string(), placeId: z.string(), unitId: z.string().optional() }),
+  map: MapSketch,
+  places: z.array(Place),
+  routes: z.array(Route),
+  units: z.array(Unit),
+  people: z.array(Person),
+  facts: z.array(Fact),
+  beliefs: z.array(Belief),
+  letters: z.array(Letter),
+  intent: Intent,
+  standingOrders: z.array(z.string()).default([]),
+  /** Player-safe background: who Charles is, the story so far in brief, the house rules of tone. */
+  background: z.string(),
+  /** Hidden background for the referee only. */
+  hiddenBackground: z.string().default(""),
+});
+export type World = z.infer<typeof World>;
+
+/* ───────────── the player's view ───────────── */
+
+export const MarkerKind = z.enum(["own", "own_detached", "seen", "reported", "stale", "lost"]);
+export type MarkerKind = z.infer<typeof MarkerKind>;
+
+export const MapMarker = z.object({
+  id: z.string(),
+  label: z.string(),
+  side: Side,
+  kind: MarkerKind,
+  placeId: z.string(),
+  x: z.number(),
+  y: z.number(),
+  strengthText: z.string().optional(), // "about 9,500", "430 rifles, 590 horse, 4 guns"
+  ageHours: z.number(),
+  source: z.string(),
+  confidence: Confidence,
+  /** For stale markers: how far the subject could have moved since, in schematic units. */
+  driftRadius: z.number().default(0),
+});
+export type MapMarker = z.infer<typeof MapMarker>;
+
+export const ViewUnit = z.object({
+  id: z.string(),
+  name: z.string(),
+  commander: z.string().optional(),
+  /** Exact when under the character's eye; otherwise as last reported. */
+  composition: z.array(Component),
+  totalMen: z.number().int(),
+  guns: z.number().int(),
+  placeId: z.string(),
+  placeName: z.string(),
+  positionNote: z.string().optional(),
+  posture: Posture,
+  fatigue: z.number().int(),
+  ammoPct: z.number(),
+  foodDays: z.number(),
+  underEye: z.boolean(),
+  /** When not under his eye: age of the last report. */
+  asOf: GameTime,
+});
+export type ViewUnit = z.infer<typeof ViewUnit>;
+
+export const ViewBelief = Belief.omit({ holder: true, supersededBy: true }).extend({
+  ageHours: z.number(),
+  stale: z.boolean(),
+  placeName: z.string().optional(),
+});
+export type ViewBelief = z.infer<typeof ViewBelief>;
+
+export const ViewPerson = z.object({ id: z.string(), name: z.string(), role: z.string(), side: Side, where: z.string(), status: z.string(), note: z.string().optional() });
+export type ViewPerson = z.infer<typeof ViewPerson>;
+
+export const PlayerView = z.object({
+  campaignName: z.string(),
+  now: GameTime,
+  /** "Wednesday 27 March 1811, 3 pm" */
+  nowText: z.string(),
+  hoursOfDaylightLeft: z.number(),
+  character: z.object({ name: z.string(), placeId: z.string(), placeName: z.string(), with: z.string().optional() }),
+  intent: Intent,
+  standingOrders: z.array(z.string()),
+  ownForce: z.array(ViewUnit),
+  beliefs: z.array(ViewBelief),
+  people: z.array(ViewPerson),
+  /** Only letters that have arrived for the character. */
+  letters: z.array(Letter),
+  map: MapSketch,
+  places: z.array(Place),
+  routes: z.array(Route),
+  markers: z.array(MapMarker),
+  background: z.string(),
+});
+export type PlayerView = z.infer<typeof PlayerView>;
+
+/* ───────────── role outputs ───────────── */
+
+export const Option = z.object({
+  key: z.enum(["A", "B", "C", "D", "E", "F"]),
+  title: z.string(),
+  plan: z.string(),
+  gain: z.string(),
+  risk: z.string(),
+});
+export type Option = z.infer<typeof Option>;
+
+/** What the narrator hands the player at the start of a turn. Built from PlayerView only. */
+export const Situation = z.object({
+  headline: z.string(),
+  /** Two or three sentences: where we are and why, for someone returning after a day. */
+  recap: z.string(),
+  /** The scene, in short markdown. Dialogue allowed. No tables. */
+  scene: z.string(),
+  knows: z.array(z.string()),
+  suspects: z.array(z.string()),
+  unknown: z.array(z.string()),
+  /** About five. Realistic, distinct, within the commander's intent. */
+  options: z.array(Option).min(3).max(6),
+  recommendation: z.object({ key: z.string(), speaker: z.string(), why: z.string() }).optional(),
+});
+export type Situation = z.infer<typeof Situation>;
+
+export const OrderTask = z.object({ who: z.string(), what: z.string(), where: z.string().optional(), when: z.string().optional(), condition: z.string().optional() });
+export type OrderTask = z.infer<typeof OrderTask>;
+
+/** The interpreter's reading of the player's order. Built from PlayerView only. */
+export const ReadBack = z.object({
+  /** The whole order in one line, as a staff officer would repeat it. */
+  restated: z.string(),
+  tasks: z.array(OrderTask),
+  /** Where the character himself will be. */
+  characterLocation: z.string(),
+  assumptions: z.array(z.string()),
+  /** At most one question, and only if the answer would change the result. */
+  question: z.string().optional(),
+  /** One warning from a named subordinate, drawn only from what the character knows. */
+  warning: z.object({ speaker: z.string(), text: z.string() }).optional(),
+});
+export type ReadBack = z.infer<typeof ReadBack>;
+
+export const ConfirmedOrder = z.object({
+  revision: z.number().int(),
+  rawText: z.string(),
+  readBack: ReadBack,
+  confirmedAt: GameTime,
+});
+export type ConfirmedOrder = z.infer<typeof ConfirmedOrder>;
+
+/* ───────────── effects: the only way the world changes ───────────── */
+
+const Observation = z.object({
+  subject: BeliefSubject,
+  statement: z.string(),
+  placeId: z.string().optional(),
+  strength: Estimate.optional(),
+  confidence: Confidence,
+  basis: Basis,
+  source: z.string(),
+  /** Hours before "now" (after the turn) that the thing was observed. 0 = just now. */
+  observedHoursAgo: z.number().min(0).default(0),
+  staleAfterHours: z.number().default(12),
+});
+
+export const Effect = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("move_unit"), unitId: z.string(), toPlaceId: z.string(), posture: Posture.optional(), positionNote: z.string().optional() }),
+  z.object({ type: z.literal("detach"), fromUnitId: z.string(), newUnitId: z.string(), name: z.string(), composition: z.array(Component), toPlaceId: z.string(), posture: Posture, commanderId: z.string().optional() }),
+  z.object({ type: z.literal("merge"), unitId: z.string(), intoUnitId: z.string() }),
+  z.object({ type: z.literal("apply_loss"), unitId: z.string(), arm: Arm, men: z.number().int().nonnegative(), guns: z.number().int().nonnegative().default(0), cause: z.string() }),
+  z.object({ type: z.literal("set_unit"), unitId: z.string(), posture: Posture.optional(), fatigue: z.number().int().min(0).max(3).optional(), ammoPct: z.number().min(0).max(100).optional(), foodDays: z.number().min(0).optional(), intent: z.string().optional(), believes: z.array(z.string()).optional(), positionNote: z.string().optional() }),
+  z.object({ type: z.literal("set_person"), personId: z.string(), status: Person.shape.status.optional(), placeId: z.string().optional(), unitId: z.string().optional() }),
+  z.object({ type: z.literal("move_player"), toPlaceId: z.string(), unitId: z.string().optional() }),
+  /** The character learns something. This is the only effect that creates a belief. */
+  z.object({ type: z.literal("observe") }).extend(Observation.shape),
+  /** The character knows he has lost track of something. */
+  z.object({ type: z.literal("lose_track"), subject: BeliefSubject, statement: z.string() }),
+  /** Hidden truth is fixed or added. Never shown to the player. */
+  z.object({ type: z.literal("set_fact"), factId: z.string().optional(), statement: z.string(), leakMarkers: z.array(z.string()).default([]) }),
+  z.object({ type: z.literal("send_letter"), from: z.string(), to: z.string(), summary: z.string(), body: z.string(), etaHours: z.number().positive() }),
+  z.object({ type: z.literal("set_intent"), headline: z.string(), points: z.array(z.string()), from: z.string() }),
+  z.object({ type: z.literal("reveal_place"), placeId: z.string() }),
+  z.object({ type: z.literal("reveal_route"), routeId: z.string() }),
+  z.object({ type: z.literal("set_crossing"), routeId: z.string(), crossing: Crossing }),
+]);
+export type Effect = z.infer<typeof Effect>;
+
+export const OddsBase = z.union([z.literal(25), z.literal(40), z.literal(55), z.literal(70), z.literal(85)]);
+
+export const Check = z.object({
+  id: z.string(),
+  /** Player-safe name for open checks. For sealed checks the name is never shown. */
+  name: z.string(),
+  /** "sealed" = the character could not observe this test or its result. */
+  visibility: z.enum(["open", "sealed"]),
+  base: OddsBase,
+  factors: z.array(z.object({ label: z.string(), mod: z.number().int().min(-15).max(15) })).max(4),
+  /** Effects fixed before any dice are thrown, for both results. */
+  onPass: z.array(Effect),
+  onFail: z.array(Effect),
+  /** Open checks only: one player-safe line for each result. */
+  passLine: z.string().optional(),
+  failLine: z.string().optional(),
+  /** Run this check only if another check passed or failed. */
+  onlyIf: z.object({ checkId: z.string(), result: z.enum(["pass", "fail"]) }).optional(),
+});
+export type Check = z.infer<typeof Check>;
+
+/** The referee's adjudication. Sees the truth. Decides nothing by itself: code validates, rolls and commits. */
+export const RefereePlan = z.object({
+  /** One paragraph of reasoning for the hidden log. */
+  reasoning: z.string(),
+  /** How much game time the order consumes before the next decision point. */
+  elapsedMinutes: z.number().int().positive().max(60 * 24 * 14),
+  /** Hidden facts fixed now, before dice, so results cannot be invented afterwards. */
+  fixFacts: z.array(z.object({ factId: z.string().optional(), statement: z.string(), leakMarkers: z.array(z.string()).default([]) })).default([]),
+  /** Effects that happen whatever the dice say. */
+  always: z.array(Effect),
+  checks: z.array(Check).max(5),
+  /** Why play stops here: what now needs the character's decision. Player-safe. */
+  stopsBecause: z.string(),
+});
+export type RefereePlan = z.infer<typeof RefereePlan>;
+
+export const Roll = z.object({
+  checkId: z.string(),
+  name: z.string(),
+  visibility: z.enum(["open", "sealed"]),
+  odds: z.number().int(),
+  factors: z.array(z.object({ label: z.string(), mod: z.number().int() })),
+  /** 1..100. Passes when roll <= odds. */
+  roll: z.number().int(),
+  pass: z.boolean(),
+  skipped: z.boolean().default(false),
+  line: z.string().optional(),
+});
+export type Roll = z.infer<typeof Roll>;
+
+/** What the player may see of the dice. Sealed rolls appear only as a count. */
+export const PublicRolls = z.object({
+  open: z.array(Roll.omit({ visibility: true, skipped: true })),
+  sealedCount: z.number().int(),
+});
+export type PublicRolls = z.infer<typeof PublicRolls>;
+
+/** What the character could observe of a resolved turn. Built by code, never by a model that saw the truth. */
+export const PlayerDigest = z.object({
+  from: GameTime,
+  to: GameTime,
+  elapsedText: z.string(),
+  rolls: PublicRolls,
+  /** Plain lines: own-unit changes he can see, new observations, letters arrived, things he lost track of. */
+  lines: z.array(z.string()),
+  stopsBecause: z.string(),
+});
+export type PlayerDigest = z.infer<typeof PlayerDigest>;
+
+/* ───────────── asking ───────────── */
+
+export const AskMode = z.enum(["charles", "outside", "reveal"]);
+export type AskMode = z.infer<typeof AskMode>;
+
+export const QAEntry = z.object({
+  id: z.string(),
+  at: z.string(), // wall-clock ISO
+  question: z.string(),
+  /** charles = from what he knows. outside = out of character, no hidden truth. reveal = hidden truth shown. */
+  mode: AskMode,
+  answer: z.string(),
+  /** Set when an in-character answer thinks the question really needs stepping outside. */
+  suggestOutside: z.boolean().default(false),
+});
+export type QAEntry = z.infer<typeof QAEntry>;
+
+/* ───────────── turns ───────────── */
+
+/**
+ * situation → drafted → committed → planned → rolled → narrated
+ *   situation: waiting for the player. Asking is free and moves nothing.
+ *   drafted:   an order has been read back. Editing makes a new revision. Cancel returns to situation.
+ *   committed: the player pressed Commit on a revision. No dice exist before this.
+ *   planned:   the referee's plan is validated and stored.
+ *   rolled:    dice thrown, world and digest committed in one transaction. Never re-rolled.
+ *   narrated:  the next situation exists; a new turn opens in state "situation".
+ */
+export const TurnState = z.enum(["situation", "drafted", "committed", "planned", "rolled", "narrated"]);
+export type TurnState = z.infer<typeof TurnState>;
+
+/** Full turn record, as stored. Contains hidden material (plan, sealed rolls). Server only. */
+export const Turn = z.object({
+  id: z.string(),
+  seq: z.number().int(),
+  state: TurnState,
+  startedAt: GameTime,
+  situation: Situation,
+  draft: z.object({ rawText: z.string(), revision: z.number().int(), readBack: ReadBack }).optional(),
+  order: ConfirmedOrder.optional(),
+  plan: RefereePlan.optional(),
+  seed: z.number().int().optional(),
+  rolls: z.array(Roll).optional(),
+  digest: PlayerDigest.optional(),
+  qa: z.array(QAEntry).default([]),
+  error: z.object({ stage: z.string(), message: z.string(), retryable: z.boolean() }).optional(),
+});
+export type Turn = z.infer<typeof Turn>;
+
+/** The turn as the browser may see it. */
+export const TurnPublic = Turn.omit({ plan: true, seed: true, rolls: true });
+export type TurnPublic = z.infer<typeof TurnPublic>;
+
+/* ───────────── settings and usage ───────────── */
+
+export const ProviderId = z.enum(["anthropic", "openrouter", "custom", "fake"]);
+export type ProviderId = z.infer<typeof ProviderId>;
+
+export const ModelRef = z.object({ provider: ProviderId, model: z.string() });
+export type ModelRef = z.infer<typeof ModelRef>;
+
+export const RoleName = z.enum(["interpreter", "referee", "narrator", "ask", "reveal"]);
+export type RoleName = z.infer<typeof RoleName>;
+
+export const Settings = z.object({
+  roles: z.record(RoleName, ModelRef),
+  /** Base URL for the "custom" provider: any OpenAI-compatible endpoint, including local ones. */
+  customBaseUrl: z.string().optional(),
+  budget: z.object({ perTurnUsd: z.number(), perMonthUsd: z.number() }),
+});
+export type Settings = z.infer<typeof Settings>;
+
+export const SettingsPublic = Settings.extend({
+  /** Which providers have a key stored. Keys themselves never leave the server. */
+  hasKey: z.record(ProviderId, z.boolean()),
+  spentThisMonthUsd: z.number(),
+});
+export type SettingsPublic = z.infer<typeof SettingsPublic>;
+
+export const Usage = z.object({
+  inputTokens: z.number().default(0),
+  outputTokens: z.number().default(0),
+  cachedInputTokens: z.number().default(0),
+  /** Undefined when the model has no known price. */
+  costUsd: z.number().optional(),
+});
+export type Usage = z.infer<typeof Usage>;
+
+export type AgentResult<T> = { value: T; usage: Usage; model: ModelRef; ms: number };
+
+/* ───────────── package interfaces ───────────── */
+
+/**
+ * @desk/agents. The swappable game master. Note the types: only `referee` and `reveal`
+ * can be handed a World. Everything else is fed a PlayerView and so cannot leak.
+ */
+export interface GameMaster {
+  interpret(input: { view: PlayerView; situation: Situation; orderText: string; previous?: ReadBack }): Promise<AgentResult<ReadBack>>;
+  referee(input: {
+    world: World;
+    situation: Situation;
+    order: ConfirmedOrder;
+    /** Hidden log of the last few turns: order, reasoning, all rolls. */
+    recent: Array<{ seq: number; order: string; reasoning: string; rolls: Roll[] }>;
+    /** Present on a retry: what the engine rejected last time. */
+    rejected?: string[];
+  }): Promise<AgentResult<RefereePlan>>;
+  narrate(
+    input: { view: PlayerView; previous: Situation; order: ConfirmedOrder; digest: PlayerDigest; rejected?: string[] },
+    onSceneDelta?: (text: string) => void,
+  ): Promise<AgentResult<Situation>>;
+  /** In character, or out of character without hidden truth. The model says which it answered as. */
+  ask(input: { view: PlayerView; situation: Situation; question: string; history: QAEntry[] }): Promise<AgentResult<{ mode: "charles" | "outside"; answer: string; suggestOutside: boolean }>>;
+  /** Out of character with hidden truth. Only on the player's explicit confirmation. */
+  reveal(input: { world: World; situation: Situation; question: string }): Promise<AgentResult<{ answer: string }>>;
+}
+
+export type GameMasterConfig = {
+  settings: Settings;
+  /** Returns the API key for a provider, or undefined. Keys are never passed any other way. */
+  getKey: (provider: ProviderId) => string | undefined;
+};
+// @desk/agents exports:
+//   createGameMaster(config: GameMasterConfig): GameMaster
+//   createFakeGameMaster(): GameMaster            deterministic; lets the app run with no key
+//   testConnection(ref: ModelRef, config: GameMasterConfig): Promise<{ ok: boolean; detail: string }>
+//   DEFAULT_SETTINGS: Settings
+
+export type Resolution = {
+  world: World;
+  rolls: Roll[];
+  digest: PlayerDigest;
+  /** Append-only log entries describing every change, for audit and replay. */
+  events: Array<{ type: string; payload: unknown }>;
+};
+// @desk/engine exports (all pure; no I/O, no model calls, no Date.now):
+//   buildPlayerView(world: World): PlayerView
+//   oddsFor(check: Check): number                              base + factors, clamped 5..95
+//   validatePlan(world: World, plan: RefereePlan): string[]    empty = acceptable
+//   resolveTurn(world: World, order: ConfirmedOrder, plan: RefereePlan, seed: number): Resolution
+//   publicRolls(rolls: Roll[]): PublicRolls
+//   leakCheck(world: World, text: string): string[]            hidden markers found in player-facing text
+//   canTransition(from: TurnState, to: TurnState): boolean
+//   toPublicTurn(turn: Turn): TurnPublic
+//   addMinutes(t: GameTime, minutes: number): GameTime, formatGameTime(t: GameTime): string
+//   totalMen(world: World, side?: Side): number                for conservation tests
+
+export interface Store {
+  /** Creates the campaign if the file is empty. No-op otherwise. */
+  init(world: World, opening: Situation): void;
+  world(): World;
+  currentTurn(): Turn;
+  /** Saves the turn record only (drafts, questions, plan, errors). */
+  saveTurn(turn: Turn): void;
+  /** One transaction: new world, the turn (now "rolled"), and the events. Fails if expectedVersion is stale. */
+  commitResolution(args: { expectedVersion: number; world: World; turn: Turn; events: Array<{ type: string; payload: unknown }> }): void;
+  /** One transaction: marks the turn "narrated" and opens the next turn in state "situation". Returns the new turn. */
+  openNextTurn(args: { finished: Turn; situation: Situation }): Turn;
+  turns(): Turn[];
+  settings(): Settings | undefined;
+  saveSettings(s: Settings): void;
+  recordUsage(args: { role: RoleName; model: ModelRef; usage: Usage; turnSeq: number }): void;
+  spentThisMonthUsd(): number;
+  /** Copies the database file to the backups folder. Returns the path. */
+  backup(label: string): string;
+  close(): void;
+}
+// @desk/db exports: openStore(filePath: string): Store
+
+// @desk/content exports:
+//   openingWorld(): World            the hand-checked position at 15:00 on 27 March 1811
+//   openingSituation(): Situation    the decision as it stood in play
+
+/* ───────────── HTTP API (apps/server ↔ apps/web) ─────────────
+ * GET  /api/state                     → StateResponse
+ * POST /api/ask      {question, mode?: "auto"|"reveal"} → { entry: QAEntry }       never advances time
+ * POST /api/orders/draft  {text}      → StateResponse   (turn.state = "drafted", turn.draft set)
+ * POST /api/orders/cancel             → StateResponse   (back to "situation")
+ * POST /api/orders/commit {revision}  → 202 {ok:true}; progress arrives on the event stream
+ * POST /api/turn/retry                → 202 {ok:true}   resumes a turn stopped by an error; never re-rolls
+ * GET  /api/events                    → Server-Sent Events, each `data:` a ServerEvent
+ * GET  /api/journal                   → { turns: TurnPublic[] }   finished turns, oldest first
+ * GET  /api/settings                  → SettingsPublic
+ * PUT  /api/settings      Settings    → SettingsPublic
+ * PUT  /api/keys          {provider, key} → SettingsPublic
+ * POST /api/settings/test ModelRef    → { ok: boolean, detail: string }
+ */
+export const StateResponse = z.object({ view: PlayerView, turn: TurnPublic, publicRolls: PublicRolls.optional(), settings: SettingsPublic, busy: z.boolean() });
+export type StateResponse = z.infer<typeof StateResponse>;
+
+export const ServerEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("stage"), label: z.string() }),
+  z.object({ type: z.literal("rolls"), rolls: PublicRolls, digest: PlayerDigest }),
+  z.object({ type: z.literal("scene_delta"), text: z.string() }),
+  z.object({ type: z.literal("state"), state: StateResponse }),
+  z.object({ type: z.literal("error"), stage: z.string(), message: z.string(), retryable: z.boolean() }),
+]);
+export type ServerEvent = z.infer<typeof ServerEvent>;

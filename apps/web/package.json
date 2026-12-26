@@ -1,0 +1,4 @@
+{ "name": "@desk/web", "private": true, "version": "0.1.0", "type": "module",
+  "scripts": { "dev": "vite", "build": "vite build" },
+  "dependencies": { "@desk/contracts":"*","react":"^19.3.1","react-dom":"^19.3.1" },
+  "devDependencies": { "vite":"^8.4.6","@vitejs/plugin-react":"*","@types/react":"^19","@types/react-dom":"^19","@types/better-sqlite3":"*" } }
